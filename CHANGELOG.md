@@ -34,6 +34,8 @@ Read these before deploying.
 - **Announcements:** corrected the redirect syntax for holograms paths.
 - **Wrapped:** save the summary image via Web Share on mobile and Safari.
 - **Discord:** guard the verification welcome message against bulk role syncs.
+- **Tickets:** in-progress tickets can now be closed and replied to from the website; the ticket page previously only handled open, pending and closed status.
+- **Forms:** a submission now posts to a Discord forum channel that has Require Tag on, instead of being silently dropped when no tag was applied.
 
 ## 2.3.0
 
