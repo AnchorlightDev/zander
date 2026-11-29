@@ -9,7 +9,7 @@
  * person who filled the form in. Failures are logged and swallowed.
  */
 
-import { ChannelType, EmbedBuilder } from "discord.js";
+import { ChannelType, ChannelFlags, EmbedBuilder } from "discord.js";
 import { client } from "../controllers/discordController.js";
 import { formatAnswer, getAnswerImages, isDisplayType } from "../lib/formFields.js";
 import { parseDiscordIds } from "../lib/discordIds.mjs";
@@ -134,12 +134,21 @@ export async function postSubmissionToForum({
     const embed = buildSubmissionEmbed({ form, fields, answers, submissionId, submitter });
     linkToDashboard(embed, submissionId, siteAddress);
 
-    const thread = await channel.threads.create({
+    const createOptions = {
       // Discord caps thread names at 100 characters.
       name: `${submitter || "Submission"} - #${submissionId}`.slice(0, 100),
       message: { embeds: [embed] },
       reason: `Form submission #${submissionId}`,
-    });
+    };
+
+    // A forum with "Require Tag" on rejects an untagged post, which was
+    // silently dropping every submission here; apply its first tag, the same
+    // way the forum bridge does (lib/forums/forumBridgeSync.mjs).
+    if (channel.flags?.has?.(ChannelFlags.RequireTag) && channel.availableTags?.length) {
+      createOptions.appliedTags = [channel.availableTags[0].id];
+    }
+
+    const thread = await channel.threads.create(createOptions);
 
     return thread.id;
   } catch (error) {
