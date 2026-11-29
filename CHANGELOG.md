@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Upgrading from 2.3.0
+
+Read these before deploying.
+
+- **Three database migrations** (`0092`–`0094`) run on deploy via `npm run build`. `0092` adds Printify fulfilment columns to the webstore. `0093` adds a per-category Discord updates channel to forums, and `0094` reconciles that column. Take a database backup first.
+- **New optional environment variables** (see `.env.example`):
+  - `PRINTIFY_API_TOKEN`, `PRINTIFY_SHOP_ID` for Printify physical-product fulfilment. Leave blank to disable.
+- **Rebuild and update plugins** if you have not already since 2.3.0.
+
 ### Added
 
 - **MCP connector: much wider tool coverage.** New tools so staff can drive more of Zander from Claude, each gated by the same module switch and permission node as the dashboard:
@@ -14,6 +23,17 @@
   - Badges: list, see a member's, assign, remove (`zander.web.badges`).
   - Support: change a ticket's status (`zander.web.tickets`).
   - Punishments: list web punishments (`zander.web.punishment.view`).
+- **Forums: per-category Discord updates.** New topics and replies post to a chosen Discord channel (searchable picker) instead of a webhook. Bridged channels can be opened to everyone, with the bot policing posts from members who have not linked their account.
+- **Webstore: Printify fulfilment** for physical products, plus a per-item non-giftable flag, a per-account purchase limit, and better QuickShop stock display.
+- **Wrapped:** a home-page modal and site banner instead of the login redirect, and an availability toggle wired into scheduler actions.
+- **Tickets:** staff can now see a member's tickets, with supporting UI.
+- **Forums** are excluded from the sitemap, with `noindex` meta on forum pages.
+
+### Fixed
+
+- **Announcements:** corrected the redirect syntax for holograms paths.
+- **Wrapped:** save the summary image via Web Share on mobile and Safari.
+- **Discord:** guard the verification welcome message against bulk role syncs.
 
 ## 2.3.0
 
