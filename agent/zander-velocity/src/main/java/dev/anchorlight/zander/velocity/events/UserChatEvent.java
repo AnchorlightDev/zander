@@ -29,6 +29,14 @@ public class UserChatEvent {
 
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
 
+    /**
+     * Priority for our chat listener. Must stay strictly above
+     * {@link Short#MIN_VALUE}, because SignedVelocity registers its proxy
+     * chat listener at {@code Short.MIN_VALUE}; sharing that value leaves the
+     * order between the two undefined.
+     */
+    private static final short CHAT_PRIORITY = -32000;
+
     // NOTE: PlayerChatEvent.setResult is deprecated — on 1.19.1+ a denied
     // result kicks the player instead of dropping the message, unless
     // SignedVelocity is present. This plugin declares SignedVelocity as a
@@ -36,9 +44,14 @@ public class UserChatEvent {
     // deliberate. If SignedVelocity is ever removed from the proxy, every
     // filtered message becomes a kick.
     @SuppressWarnings("deprecation")
-    // Lowest priority: mute/moderation plugins at default priority must get to
-    // deny the message before we broadcast it ourselves.
-    @Subscribe(priority = Short.MIN_VALUE)
+    // Run late so mute/moderation plugins at default priority can deny the
+    // message before we broadcast it ourselves, but strictly before
+    // SignedVelocity (which listens at Short.MIN_VALUE) so it sees our denial
+    // and cancels the signed message on the backend. Sharing Short.MIN_VALUE
+    // with SignedVelocity leaves the order between us undefined; when it runs
+    // first it forwards the signed message before we deny, so signed-chat
+    // players see their message twice.
+    @Subscribe(priority = CHAT_PRIORITY)
     public void onPlayerChat(PlayerChatEvent event) {
         // Another listener (FreezeChatListener, a mute plugin) already blocked
         // this message; broadcasting it ourselves would bypass that.
