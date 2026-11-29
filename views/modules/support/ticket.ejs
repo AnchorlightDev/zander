@@ -134,7 +134,7 @@
             <% if (canManageTicket) { %>
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     <form action="/support/ticket/<%= ticket.ticketId %>/status" method="POST" class="d-flex gap-2">
-                        <% if (ticket.status === 'open' || ticket.status === 'pending') { %>
+                        <% if (ticket.status === 'open' || ticket.status === 'pending' || ticket.status === 'in-progress') { %>
                             <button type="submit" name="status" value="closed" class="btn btn-outline-danger">Close ticket</button>
                         <% } %>
                         <% if (ticket.status === 'closed' || ticket.status === 'pending') { %>
@@ -188,7 +188,7 @@
             <% } %>
         </div>
         <div class="card-body">
-            <% if (ticket.status === 'open' || ticket.status === 'pending') { %>
+            <% if (ticket.status === 'open' || ticket.status === 'pending' || ticket.status === 'in-progress') { %>
                 <% if (!isMinecraftLinked) { %>
                     <div class="alert alert-warning" role="alert">
                         <h5 class="alert-heading">Minecraft account not linked</h5>
