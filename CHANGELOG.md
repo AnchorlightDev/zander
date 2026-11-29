@@ -1,53 +1,17 @@
 # Changelog
 
-## Unreleased
-
-### Upgrading from 2.3.0
-
-Read these before deploying.
-
-- **Three database migrations** (`0092`–`0094`) run on deploy via `npm run build`. `0092` adds Printify fulfilment columns to the webstore. `0093` adds a per-category Discord updates channel to forums, and `0094` reconciles that column. Take a database backup first.
-- **New optional environment variables** (see `.env.example`):
-  - `PRINTIFY_API_TOKEN`, `PRINTIFY_SHOP_ID` for Printify physical-product fulfilment. Leave blank to disable.
-- **Rebuild and update plugins** if you have not already since 2.3.0.
-
-### Added
-
-- **MCP connector: much wider tool coverage.** New tools so staff can drive more of Zander from Claude, each gated by the same module switch and permission node as the dashboard:
-  - Forums: list categories and discussions, read a discussion, start one, reply, lock/pin/archive, move, delete (`zander.web.forums`).
-  - Members: search and look up members; reveal a login email with `zander.web.users.email` (`zander.web.users`).
-  - Servers: list servers and ranks, see who may join, grant/revoke a player, change rank access (`zander.web.server`, `zander.web.server.access`).
-  - Finance: account balances and transactions, read-only (`zander.web.finance`).
-  - Webstore: products, recent purchases, a member's purchases, read-only (`zander.web.webstore`).
-  - Command bridge: queue a console command or a saved routine, read the queue (`zander.web.bridge`).
-  - Badges: list, see a member's, assign, remove (`zander.web.badges`).
-  - Support: change a ticket's status (`zander.web.tickets`).
-  - Punishments: list web punishments (`zander.web.punishment.view`).
-- **Forums: per-category Discord updates.** New topics and replies post to a chosen Discord channel (searchable picker) instead of a webhook. Bridged channels can be opened to everyone, with the bot policing posts from members who have not linked their account.
-- **Webstore: Printify fulfilment** for physical products, plus a per-item non-giftable flag, a per-account purchase limit, and better QuickShop stock display.
-- **Wrapped:** a home-page modal and site banner instead of the login redirect, and an availability toggle wired into scheduler actions.
-- **Tickets:** staff can now see a member's tickets, with supporting UI.
-- **Forums** are excluded from the sitemap, with `noindex` meta on forum pages.
-
-### Fixed
-
-- **Announcements:** corrected the redirect syntax for holograms paths.
-- **Wrapped:** save the summary image via Web Share on mobile and Safari.
-- **Discord:** guard the verification welcome message against bulk role syncs.
-- **Tickets:** in-progress tickets can now be closed and replied to from the website; the ticket page previously only handled open, pending and closed status.
-- **Forms:** a submission now posts to a Discord forum channel that has Require Tag on, instead of being silently dropped when no tag was applied.
-
 ## 2.3.0
 
 ### Upgrading from 2.2.0
 
 Read these before deploying.
 
-- **15 database migrations** (`0077`–`0091`) run on deploy via `npm run build`. `0081` moves holograms into announcements: it creates a post for every existing announcement, copies each `hologram_messages` frame in as a hologram announcement, then **drops `hologram_messages`**. `0082` moves scheduled Discord embeds into scheduler jobs and drops `scheduledDiscordMessages`. Take a database backup first.
+- **18 database migrations** (`0077`–`0094`) run on deploy via `npm run build`. `0081` moves holograms into announcements: it creates a post for every existing announcement, copies each `hologram_messages` frame in as a hologram announcement, then **drops `hologram_messages`**. `0082` moves scheduled Discord embeds into scheduler jobs and drops `scheduledDiscordMessages`. `0092` adds Printify fulfilment columns to the webstore, and `0093`-`0094` add and reconcile a per-category Discord updates channel for forums. Take a database backup first.
 - **Rebuild and update every plugin.** `zander-velocity` is needed for per-server tips (an older proxy only receives tips set to all servers, so targeted tips won't show until it is updated). `zander-hub` adds seasonal snow and `/connect`, and fixes permission names. `zander-addon` adds the hologram line-width setting and review fixes. `zander-auth` carries review fixes.
 - **New optional environment variables** (see `.env.example`):
   - `emailTransport`, `graphMailTenantId`, `graphMailClientId`, `graphMailClientSecret`, `graphMailSender` to send email through Microsoft Graph. Leave `emailTransport` unset to keep SMTP.
   - `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` for contact form spam protection. Leave blank to disable.
+  - `PRINTIFY_API_TOKEN`, `PRINTIFY_SHOP_ID` for Printify physical-product fulfilment. Leave blank to disable.
 - **Permission changes:**
   - `zander.web.holograms` is removed; holograms are part of announcements (`zander.web.announcements`). `/dashboard/holograms` redirects there.
   - `zander.web.scheduler` now covers every scheduler action, including commands.
@@ -64,10 +28,19 @@ Read these before deploying.
 - **Unified scheduler.** Jobs run on a schedule (one-off or recurring) and can run server commands or saved routines, send Discord embeds, publish forum drafts, enable or disable announcement posts, send in-game broadcasts, show or hide webstore products, and open or close server access. Includes run history and placeholders such as `{date}`, `{week}` and `{runNumber}`.
 - **In-game tips can target specific servers.** Send a tip to every server, or tick one or more servers (e.g. just Survival) in the In-game tip tab.
 - **Forum drafts and scheduled threads.** Save a discussion as a draft, or schedule it to publish at a set time. Discussions show a view count.
-- **Wrapped.** A yearly recap deck for players, with separate Minecraft and Discord reputation and an admin-managed soundtrack (upload or URL).
+- **Wrapped.** A yearly recap deck for players, with separate Minecraft and Discord reputation and an admin-managed soundtrack (upload or URL). Players are now invited through a home-page modal and site banner rather than a login redirect, and availability can be toggled from scheduler actions.
 - **Anonymous gifting** in the webstore. The recipient sees "Anonymous" instead of the buyer's name.
 - **Webstore categories sync from Stripe**, and products can be shown or hidden on a schedule.
-- **Claude connector (MCP).** Staff can connect Claude to Zander, with tools limited by their permissions. Off by default.
+- **Claude connector (MCP).** Staff can connect Claude to Zander, with tools limited by their permissions. Off by default. Tools cover a wide surface, each gated by the same module switch and permission node as the dashboard:
+  - Forums: list categories and discussions, read a discussion, start one, reply, lock/pin/archive, move, delete (`zander.web.forums`).
+  - Members: search and look up members; reveal a login email with `zander.web.users.email` (`zander.web.users`).
+  - Servers: list servers and ranks, see who may join, grant/revoke a player, change rank access (`zander.web.server`, `zander.web.server.access`).
+  - Finance: account balances and transactions, read-only (`zander.web.finance`).
+  - Webstore: products, recent purchases, a member's purchases, read-only (`zander.web.webstore`).
+  - Command bridge: queue a console command or a saved routine, read the queue (`zander.web.bridge`).
+  - Badges: list, see a member's, assign, remove (`zander.web.badges`).
+  - Support: change a ticket's status (`zander.web.tickets`).
+  - Punishments: list web punishments (`zander.web.punishment.view`).
 - **Cloudflare Turnstile** protects the contact form when keys are set.
 - **Email through Microsoft Graph.** Send site email from a Microsoft 365 mailbox (including shared mailboxes) using an app registration, without SMTP AUTH.
 - **Seasonal hub snow.** The hub world snows through December; snow layers and ice never form, and each chunk returns to its original biome afterwards.
@@ -85,6 +58,11 @@ Read these before deploying.
 - **See scheduled forum threads.** Scheduled threads now show in an info box at the top of their board: moderators see every one queued there (with author and publish time), members see their own. Moderators also get an **All Scheduled Threads** list on **My Drafts**. Drafts stay private to their author.
 
 - **Application forms can require a minimum account age.** A new "Account age (days)" eligibility rule gates applications on how long ago the member joined the community, independent of how active they have been. Set it per form or as a site-wide default at **Dashboard → Forms**, the same place as the playtime, clean-record and activity rules.
+
+- **Forums: per-category Discord updates.** New topics and replies post to a chosen Discord channel (searchable picker) instead of a webhook. Bridged channels can be opened to everyone, with the bot policing posts from members who have not linked their account.
+- **Webstore: Printify fulfilment** for physical products, plus a per-item non-giftable flag and a per-account purchase limit.
+- **Tickets:** staff can now see a member's tickets, with supporting UI.
+- **Forums** are excluded from the sitemap, with `noindex` meta on forum pages.
 
 ### Changed
 
@@ -118,6 +96,11 @@ Read these before deploying.
 - **"Require punishment DM to succeed" works.** When it is on and the user can't be sent a DM (for example, they have DMs closed), the punishment is not applied and staff are told why. The setting previously did nothing.
 - **Live-stream announcements use your site's address** instead of a hard-coded `craftingforchrist.net/watch`.
 - **`.env.example` no longer sets `TRUST_PROXY_HOPS=1`.** On Render that value stops the session cookie being set and breaks every login; leave the variable unset. `SETUP.md` and the 2.2.0 upgrade notes said to set it and have been corrected.
+- **Wrapped** summary image saves via Web Share on mobile and Safari.
+- **Announcements:** corrected the redirect syntax for holograms paths.
+- **Discord:** the verification welcome message is guarded against bulk role syncs.
+- **Tickets:** in-progress tickets can now be closed and replied to from the website; the ticket page previously only handled open, pending and closed status.
+- **Forms:** a submission now posts to a Discord forum channel that has Require Tag on, instead of being silently dropped when no tag was applied.
 
 ## 2.2.0
 
