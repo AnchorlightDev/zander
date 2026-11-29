@@ -1,5 +1,107 @@
 # Changelog
 
+## 2.3.0
+
+### Upgrading from 2.2.0
+
+Read these before deploying.
+
+- **18 database migrations** (`0077`–`0094`) run on deploy via `npm run build`. `0081` moves holograms into announcements: it creates a post for every existing announcement, copies each `hologram_messages` frame in as a hologram announcement, then **drops `hologram_messages`**. `0082` moves scheduled Discord embeds into scheduler jobs and drops `scheduledDiscordMessages`. `0092` adds Printify fulfilment columns to the webstore, and `0093`-`0094` add and reconcile a per-category Discord updates channel for forums. Take a database backup first.
+- **Rebuild and update every plugin.** `zander-velocity` is needed for per-server tips (an older proxy only receives tips set to all servers, so targeted tips won't show until it is updated). `zander-hub` adds seasonal snow and `/connect`, and fixes permission names. `zander-addon` adds the hologram line-width setting and review fixes. `zander-auth` carries review fixes.
+- **New optional environment variables** (see `.env.example`):
+  - `emailTransport`, `graphMailTenantId`, `graphMailClientId`, `graphMailClientSecret`, `graphMailSender` to send email through Microsoft Graph. Leave `emailTransport` unset to keep SMTP.
+  - `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` for contact form spam protection. Leave blank to disable.
+  - `PRINTIFY_API_TOKEN`, `PRINTIFY_SHOP_ID` for Printify physical-product fulfilment. Leave blank to disable.
+- **Permission changes:**
+  - `zander.web.holograms` is removed; holograms are part of announcements (`zander.web.announcements`). `/dashboard/holograms` redirects there.
+  - `zander.web.scheduler` now covers every scheduler action, including commands.
+  - New: `zander.web.server.access`.
+  - Regenerate the docs site's permission tables with `node scripts/permissionsTable.mjs`.
+- **New modules start switched off:** Forum ↔ Discord bridge and the Claude connector (MCP). Turn them on at **Dashboard → Modules** if wanted.
+- **Servers need a Velocity name** (Dashboard → Servers) for server access and per-server tips to list them.
+- **Hub seasonal snow** is on by default (December, Sydney time). Configure it under `seasonal-snow` in the hub's `config.yml`, or set `enabled: false`.
+- **The ranks page now lives in the webstore.** `/ranks` keeps working.
+
+### New
+
+- **Announcements scheduler.** One post can publish to several platforms at once (site banner, popup, in-game tip, server-list MOTD, hologram), each with its own schedule, from a step-by-step editor. Holograms are now an announcement platform, with groups, frame ordering and countdowns.
+- **Unified scheduler.** Jobs run on a schedule (one-off or recurring) and can run server commands or saved routines, send Discord embeds, publish forum drafts, enable or disable announcement posts, send in-game broadcasts, show or hide webstore products, and open or close server access. Includes run history and placeholders such as `{date}`, `{week}` and `{runNumber}`.
+- **In-game tips can target specific servers.** Send a tip to every server, or tick one or more servers (e.g. just Survival) in the In-game tip tab.
+- **Forum drafts and scheduled threads.** Save a discussion as a draft, or schedule it to publish at a set time. Discussions show a view count.
+- **Wrapped.** A yearly recap deck for players, with separate Minecraft and Discord reputation and an admin-managed soundtrack (upload or URL). Players are now invited through a home-page modal and site banner rather than a login redirect, and availability can be toggled from scheduler actions.
+- **Anonymous gifting** in the webstore. The recipient sees "Anonymous" instead of the buyer's name.
+- **Webstore categories sync from Stripe**, and products can be shown or hidden on a schedule.
+- **Claude connector (MCP).** Staff can connect Claude to Zander, with tools limited by their permissions. Off by default. Tools cover a wide surface, each gated by the same module switch and permission node as the dashboard:
+  - Forums: list categories and discussions, read a discussion, start one, reply, lock/pin/archive, move, delete (`zander.web.forums`).
+  - Members: search and look up members; reveal a login email with `zander.web.users.email` (`zander.web.users`).
+  - Servers: list servers and ranks, see who may join, grant/revoke a player, change rank access (`zander.web.server`, `zander.web.server.access`).
+  - Finance: account balances and transactions, read-only (`zander.web.finance`).
+  - Webstore: products, recent purchases, a member's purchases, read-only (`zander.web.webstore`).
+  - Command bridge: queue a console command or a saved routine, read the queue (`zander.web.bridge`).
+  - Badges: list, see a member's, assign, remove (`zander.web.badges`).
+  - Support: change a ticket's status (`zander.web.tickets`).
+  - Punishments: list web punishments (`zander.web.punishment.view`).
+- **Cloudflare Turnstile** protects the contact form when keys are set.
+- **Email through Microsoft Graph.** Send site email from a Microsoft 365 mailbox (including shared mailboxes) using an app registration, without SMTP AUTH.
+- **Seasonal hub snow.** The hub world snows through December; snow layers and ice never form, and each chunk returns to its original biome afterwards.
+- **Events:** all-day events in the calendar, and event template banners.
+- **Forms:** labels can be multi-sentence prompts.
+- **Hologram text** is sanitised, and the line width is configurable.
+- **Compass sign-in** takes its staff ranks from Compass, and the "Staff only" page explains why a sign-in was refused.
+- **Forum ↔ Discord forum channel bridge.** A forum category can be bridged to a Discord forum channel (e.g. Shopping District ↔ #shopping-district). New discussions become Discord forum posts and new Discord posts become discussions; replies (including who they reply to), edits, deletes, locks, renames and reactions sync both ways. Website posts appear in Discord under the player's Minecraft name and head. Deleting a Discord post archives the website discussion instead of deleting it. Only members whose Discord is linked to a website account can post or react in a bridged channel; anything else is removed and the member is DMed how to link. Only content created after a channel is bridged syncs. Turn on **Forum ↔ Discord bridge** under **Dashboard → Modules**, set the new **Linked account role** under **Settings → Discord**, then pick the channel on the category under **Forums → Categories**. Website changes are queued and retried, so a Discord outage loses nothing; posts made in Discord while the bot was offline are picked up when it reconnects.
+- **Reactions on forum posts.** Each post has a reaction bar; reactions made in Discord on a bridged post show here too.
+- **Linked account Discord role.** `discord.roles.linked` is given to members whose Discord is linked to a website account and removed when they unlink, with a 30-minute reconcile.
+
+- **Server access from the dashboard.** Each server has a new **Velocity name** (its name in Velocity's config) and an **Access** page listing every LuckPerms rank to tick, plus individual players who can be added permanently or until a date and time. Velocity lets players onto a server when they hold `serverpermissions.server.<name>`; the page shows what LuckPerms really holds and queues `lp group|user … permission set/unset/settemp` commands through the addon, so changes apply within about a minute. Ticking **default** opens a server to everyone. Grants limited to a server/world, denials and wildcard ranks are shown and left alone. New permission `zander.web.server.access`. Migration `0090_server_velocity_name`.
+- **Scheduler: Server access action.** Let ranks join a server, or remove them, at a set time — e.g. open the dev server to supporters when a dev test starts and close it when it ends.
+
+- **See scheduled forum threads.** Scheduled threads now show in an info box at the top of their board: moderators see every one queued there (with author and publish time), members see their own. Moderators also get an **All Scheduled Threads** list on **My Drafts**. Drafts stay private to their author.
+
+- **Application forms can require a minimum account age.** A new "Account age (days)" eligibility rule gates applications on how long ago the member joined the community, independent of how active they have been. Set it per form or as a site-wide default at **Dashboard → Forms**, the same place as the playtime, clean-record and activity rules.
+
+- **Forums: per-category Discord updates.** New topics and replies post to a chosen Discord channel (searchable picker) instead of a webhook. Bridged channels can be opened to everyone, with the bot policing posts from members who have not linked their account.
+- **Webstore: Printify fulfilment** for physical products, plus a per-item non-giftable flag and a per-account purchase limit.
+- **Tickets:** staff can now see a member's tickets, with supporting UI.
+- **Forums** are excluded from the sitemap, with `noindex` meta on forum pages.
+
+### Changed
+
+- **The ranks page is part of the webstore**, with category support in the perk overlay.
+- **Every dashboard page works on phones.** Tables stack into cards on small screens, and the events calendar opens on the month list.
+- **The Discord bot retries its login** with backoff when Discord's gateway is briefly unavailable at startup, instead of staying offline until the next restart.
+- **Full-repo review fixes** across the dashboard, auth and OIDC, the database layer, the API, the Discord bot, the Java plugins, the public site, webstore and finance, forums, and scheduled jobs.
+- **Scheduler → Forum tab links work.** Thread titles now open the thread instead of a dead `/forum/thread/` link.
+- **`/forcelink` and `/lp-audit` permissions** (`zander.discord.forcelink`, `zander.discord.lpaudit`) can now be ticked in the ranks dashboard.
+- **The unused `internal` API scope has been removed** from the API Keys page. No route ever required it; existing keys that have it are unaffected.
+- **Removed unused variables from `.env.example`:** `STRIPE_PRICE_MAP_TOKEN_*`, `STRIPE_PRICE_SUPPORTER_MONTHLY` and `MINEMONITOR_DATE_FORMAT`.
+
+### Documentation
+
+- **All documentation now lives at [anchorlight.dev/docs/products/zander](https://anchorlight.dev/docs/products/zander).** The guides that were in `docs/`, `SETUP.md` and the plugin READMEs have moved there and been brought up to date for 2.2.0. The README, `SETUP.md` and the plugin READMEs now point to the site.
+- **Dashboard "Documentation" links** go to the matching pages on the docs site. Several pointed at old page names that no longer existed.
+- **The permission reference is generated from the registry.** `node scripts/permissionsTable.mjs` prints the tables for the docs site's permissions page, so the published list matches the ranks dashboard checklist.
+
+### Fixed
+
+- **Shop directory stock.** Shops QuickShop hasn't counted show "Stock unknown" (website) and "Stock: Unknown" (Discord) instead of looking in stock.
+- **Shop directory amounts.** When an owner changes a shop's bundle size (e.g. 1 to 16), the directory now picks up the new amount.
+- **Gifts to players who have never joined are refused** before checkout, so nobody is charged for a gift that can't be delivered.
+- **Forum links and pasted images.** Bare URLs in posts become links (existing posts too), and pasted, dropped or picked images are uploaded instead of disappearing on save.
+- **Staff "Send Password Reset" and "Resend Verification"** always failed; they work again.
+- **User detail shows the masked email**, and a staff profile no longer errors when the player has filed no reports.
+- **`/connect <server>` works in the hub.** It was declared but had no command behind it. It now asks the proxy to move you, with the same checks as the navigation compass (`serverpermissions.server.<id>`, unknown servers, rate limit).
+- **zander-hub permission names match the code.** `plugin.yml` declared `zander.fly` and `zanderhub.build`, but the plugin checks `zander.hub.fly` and `zander.hub.build`; the declarations now use the real names. `zanderhub.portal.admin` now grants every `/zportal` permission and `zanderhub.administrator` grants every hub permission (both previously did nothing).
+- **The Finance module switch works.** Switching it off now hides the public Finance Centre and reports, the finance dashboard and `/api/finance`, and drops `/finance` from the sitemap. It was previously only cosmetic.
+- **The Punishment commands switch works.** Switching it off now disables `/punish` and the public `/punishments` page; before, it only hid a menu link.
+- **"Require punishment DM to succeed" works.** When it is on and the user can't be sent a DM (for example, they have DMs closed), the punishment is not applied and staff are told why. The setting previously did nothing.
+- **Live-stream announcements use your site's address** instead of a hard-coded `craftingforchrist.net/watch`.
+- **`.env.example` no longer sets `TRUST_PROXY_HOPS=1`.** On Render that value stops the session cookie being set and breaks every login; leave the variable unset. `SETUP.md` and the 2.2.0 upgrade notes said to set it and have been corrected.
+- **Wrapped** summary image saves via Web Share on mobile and Safari.
+- **Announcements:** corrected the redirect syntax for holograms paths.
+- **Discord:** the verification welcome message is guarded against bulk role syncs.
+- **Tickets:** in-progress tickets can now be closed and replied to from the website; the ticket page previously only handled open, pending and closed status.
+- **Forms:** a submission now posts to a Discord forum channel that has Require Tag on, instead of being silently dropped when no tag was applied.
+
 ## 2.2.0
 
 ### Upgrading from 2.1.0
@@ -7,9 +109,9 @@
 Read these before deploying.
 
 - **`sessionCookieSecret` must be a real secret.** The app now refuses to start if it is shorter than 32 characters or still the example value. Generate one with `openssl rand -hex 32`.
-- **Set `TRUST_PROXY_HOPS`** to the number of reverse proxies in front of the app: `1` on Render alone, `2` with a CDN in front. Rate limiting and audit logs use it to find the real client IP; a wrong value makes every visitor look like the proxy.
+- **Leave `TRUST_PROXY_HOPS` unset** on an https deployment such as Render. The app then trusts the platform proxy, so the Secure session cookie is issued and rate limiting sees each visitor's real IP. **Do not copy `TRUST_PROXY_HOPS=1` from an older `.env.example`:** a numeric hop count can make the app see requests as plain http, which stops the session cookie being set and breaks every login. Only set an exact number if your proxy chain is fixed and the boot log shows `protocol=https`.
 - **New environment variables for Compass SSO** (only needed if you run Compass): `OIDC_ISSUER`, `OIDC_JWKS` (generate with `node scripts/generate-oidc-jwks.mjs`), `OIDC_COMPASS_CLIENT_ID`, `OIDC_COMPASS_CLIENT_SECRET`, `OIDC_COMPASS_REDIRECT_URIS` and `OIDC_COMPASS_POST_LOGOUT_URIS`. See `.env.example`.
-- **Two new API key scopes.** Give each game server's key the `hologram` scope (or set a dedicated `holograms.api-key` in the addon's `config.yml`) before installing the new `zander-addon`, and keep `bridge` on keys used by the addon's bridge features. The `compass` scope is for the Compass bot only. Edit keys at **Dashboard → API Keys**.
+- **Two new API key scopes.** Give each game server's key the `hologram` scope (or set a dedicated `holograms.api-key` in the addon's `config.yml`) before installing the new `zander-addon`, and keep `bridge` on keys used by the addon's bridge features. The `compass` scope is for the Compass bot only. Keys can't be edited, so to add a scope create a new key at **Dashboard → API Keys**, put it in the server's config, then revoke the old one.
 - **New permission nodes:** `zander.web.pages`, `zander.web.menus`, `zander.web.resources`, `zander.web.resources.review`, `zander.web.holograms` and `zander.web.tickets.manage`. Ticket category management now needs `zander.web.tickets.manage`; holders of the old view node lose rename/delete until it is granted.
 - **Email error alerts are gone.** `adminErrorEmail` and its ignore list no longer do anything and can be removed from your environment; use Sentry for error reporting.
 - **The Discord staff audit log webhook setting has been removed.**
@@ -46,7 +148,7 @@ Read these before deploying.
 - Dashboard proxies (badges, bridge) only forward integer ids, closing a path traversal that reached other internal API endpoints with the internal key.
 - Ticket category management moved behind the new `zander.web.tickets.manage` node; the view node no longer lets anyone rename or cascade-delete categories.
 - Cookie-authenticated writes are rejected when the browser reports a cross-site origin (Sec-Fetch-Site / Origin), on both site routes and session-authenticated API routes.
-- Rate limiting and audit IPs use `req.ip` behind an explicit proxy hop count (`TRUST_PROXY_HOPS`) instead of the client-controlled first X-Forwarded-For entry; emailed codes are invalidated after five wrong guesses; forgot-password, Minecraft code entry and ticket creation are throttled.
+- Rate limiting and audit IPs use `req.ip` from Fastify's proxy handling (trusting the platform proxy on https, or an explicit `TRUST_PROXY_HOPS`) instead of the client-controlled first X-Forwarded-For entry; emailed codes are invalidated after five wrong guesses; forgot-password, Minecraft code entry and ticket creation are throttled.
 - Password resets invalidate the account's other sessions. The app refuses to start with the example session secret.
 - Uploads: 8 MB limit actually enforced (was 1 MiB with a 500), folder restricted by permission, magic-byte and Cloudinary format checks, rate limited; duplicate dashboard handler removed.
 - Web push subscriptions must point at a known push service (blind SSRF). Profile social fields are validated (Reddit must be an https reddit.com URL). Vault descriptions are sanitised; announcement, application, vault and event links must be http(s)/mailto/site paths.

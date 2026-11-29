@@ -13,6 +13,7 @@ import cron from "node-cron";
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 const config = require("../lib/config/config.cjs");
+const features = require("../lib/config/features.cjs");
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import { client } from "../controllers/discordController.js";
@@ -28,6 +29,12 @@ import {
   getContentItemByExternal,
   setContentItemAnnouncementId,
 } from "../controllers/watchController.js";
+
+// "example.net/watch" for in-game announcements, from this site's address.
+function watchPageLabel() {
+  const host = String(process.env.siteAddress || "").replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  return `${host}/watch`;
+}
 
 // ---------------------------------------------------------------------------
 // Twitch App Access Token (Client Credentials)
@@ -203,7 +210,7 @@ async function syncTwitchCreator(creator, stream) {
         const saved = await getContentItemByExternal("twitch", stream.id);
         if (saved && !saved.ingame_announcement_id) {
           const creatorName = creator.platform_display_name || creator.username;
-          const announcementBody = `Creator ${creatorName} is now live — watch now at craftingforchrist.net/watch`;
+          const announcementBody = `Creator ${creatorName} is now live — watch now at ${watchPageLabel()}`;
           // 24h expiry is only a safety net; the offline sweep normally retracts
           // the tip first, well before this.
           const announcementId = await createInGameAnnouncement(announcementBody, 1440);
@@ -228,6 +235,7 @@ async function syncTwitchCreator(creator, stream) {
 let isTwitchSyncRunning = false;
 
 const twitchSyncTask = cron.schedule("*/5 * * * *", async () => {
+  if (!features.watch) return;
   if (!process.env.twitchClientId || !process.env.twitchClientSecret) {
     console.warn("[WatchTwitch] twitchClientId or twitchClientSecret env vars not set — skipping sync.");
     return;

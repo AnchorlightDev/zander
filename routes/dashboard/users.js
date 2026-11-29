@@ -21,6 +21,7 @@ import {
   generateLog,
   internalApiHeaders,
 } from "../../api/common.js";
+import { canViewUserTickets, getStaffUserTickets } from "../../services/userTicketService.js";
 import { getWebAnnouncement } from "../../controllers/announcementController.js";
 import { maskEmail, hasPermissionSilent } from "../../controllers/userAccountState.js";
 import { UserGetter, getUserPermissions } from "../../controllers/userController.js";
@@ -49,12 +50,21 @@ const EMAIL_PERMISSION = "zander.web.users.email";
 const MANAGE_PERMISSION = "zander.web.users.manage";
 
 async function proxyToApi(fetch, method, path, body) {
+  // Only declare a JSON body when there is one. Fastify rejects an empty body
+  // sent as application/json (FST_ERR_CTP_EMPTY_JSON_BODY), and because
+  // /admin/* is outside /api/ the error handler answers with an HTML page --
+  // so the body-less POSTs (reset-password, resend-verification) always failed.
   const res = await fetch(`${process.env.siteAddress}${path}`, {
     method,
-    headers: internalApiHeaders({ "Content-Type": "application/json" }),
+    headers: internalApiHeaders(body ? { "Content-Type": "application/json" } : {}),
     body: body ? JSON.stringify(body) : undefined,
   });
-  return res.json();
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${method} ${path} returned HTTP ${res.status} (non-JSON response)`);
+  }
 }
 
 export default function dashboardUsersRoute(app, fetch, config, db, features, lang) {
@@ -178,7 +188,9 @@ export default function dashboardUsersRoute(app, fetch, config, db, features, la
         config,
         req,
         features,
-        user: { ...user, maskedEmail: maskEmail(user.email) },
+        user: { ...user, maskedEmail: user.maskedEmail ?? maskEmail(user.email) },
+        canViewUserTickets: canViewUserTickets(req.session.user),
+        userTickets: await getStaffUserTickets(userId, req.session.user),
         canRevealEmail,
         canManage,
         globalImage,
@@ -298,7 +310,7 @@ export default function dashboardUsersRoute(app, fetch, config, db, features, la
       // Fetch old (masked) email first for the audit trail.
       let oldMaskedEmail = "none";
       const before = await proxyToApi(fetch, "GET", `/admin/users/${userId}`);
-      if (before.success) oldMaskedEmail = maskEmail(before.data.email) || "none";
+      if (before.success) oldMaskedEmail = before.data.maskedEmail || maskEmail(before.data.email) || "none";
 
       const data = await proxyToApi(fetch, "POST", `/admin/users/${userId}/change-email`, { newEmail });
       if (data.success) {

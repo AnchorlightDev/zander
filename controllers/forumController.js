@@ -1,6 +1,7 @@
-import db, { luckpermsDb } from "./databaseController.js";
+import db, { luckpermsDb, withPoolTransaction } from "./databaseController.js";
 import { hashEmail, isLoggedIn } from "../api/common.js";
 import { plainTextExcerpt, sanitizeForumHtml } from "../lib/htmlSanitize.js";
+import { emitForumEvent, FORUM_EVENTS, ORIGIN } from "../lib/forums/forumEvents.mjs";
 
 function query(sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -122,6 +123,7 @@ function mapCategoryRow(row) {
     postPermission: row.postPermission || null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    discordUpdateChannelId: row.discordUpdateChannelId || null,
   };
 }
 
@@ -207,7 +209,7 @@ export async function getAllCategoriesForAdmin() {
 
 export async function getCategoryBySlug(slug) {
   const [row] = await query(
-    `SELECT categoryId, parentCategoryId, name, slug, description, position, viewPermission, postPermission, createdAt, updatedAt
+    `SELECT categoryId, parentCategoryId, name, slug, description, position, viewPermission, postPermission, createdAt, updatedAt, discordUpdateChannelId
        FROM forumCategories
       WHERE slug = ?
       LIMIT 1`,
@@ -219,7 +221,7 @@ export async function getCategoryBySlug(slug) {
 
 export async function getCategoryById(categoryId) {
   const [row] = await query(
-    `SELECT categoryId, parentCategoryId, name, slug, description, position, viewPermission, postPermission, createdAt, updatedAt
+    `SELECT categoryId, parentCategoryId, name, slug, description, position, viewPermission, postPermission, createdAt, updatedAt, discordUpdateChannelId
        FROM forumCategories
       WHERE categoryId = ?
       LIMIT 1`,
@@ -254,7 +256,7 @@ async function ensureUniqueCategorySlug(baseName, excludeCategoryId = null) {
   }
 }
 
-async function ensureUniqueDiscussionSlug(categoryId, baseName, excludeDiscussionId = null) {
+async function ensureUniqueDiscussionSlug(categoryId, baseName, excludeDiscussionId = null, q = query) {
   const baseSlug = slugify(baseName);
   let candidate = baseSlug;
   let counter = 1;
@@ -270,7 +272,7 @@ async function ensureUniqueDiscussionSlug(categoryId, baseName, excludeDiscussio
       params.push(excludeDiscussionId);
     }
 
-    const rows = await query(`${queryText} LIMIT 1`, params);
+    const rows = await q(`${queryText} LIMIT 1`, params);
     if (!rows.length) {
       return candidate;
     }
@@ -323,6 +325,7 @@ export async function updateCategory(categoryId, {
   position = 0,
   viewPermission = null,
   postPermission = null,
+  discordUpdateChannelId = undefined,
 }) {
   const existing = await getCategoryById(categoryId);
   if (!existing) {
@@ -345,6 +348,7 @@ export async function updateCategory(categoryId, {
             position = ?,
             viewPermission = ?,
             postPermission = ?,
+            discordUpdateChannelId = ?,
             updatedAt = NOW()
       WHERE categoryId = ?`,
     [
@@ -355,6 +359,8 @@ export async function updateCategory(categoryId, {
       position ?? 0,
       viewPermission || null,
       postPermission || null,
+      // undefined = caller didn't touch it → keep existing; otherwise set/clear.
+      discordUpdateChannelId === undefined ? (existing.discordUpdateChannelId || null) : (discordUpdateChannelId || null),
       categoryId,
     ]
   );
@@ -384,12 +390,18 @@ function mapDiscussionRow(row) {
     isLocked: !!row.isLocked,
     isSticky: !!row.isSticky,
     isArchived: !!row.isArchived,
+    status: row.status || "published",
+    publishAt: row.publishAt || null,
+    viewCount: Number(row.viewCount ?? 0),
+    discordThreadId: row.discordThreadId || null,
+    discordStarterMessageId: row.discordStarterMessageId || null,
   };
 }
 
 async function getDiscussionRow(discussionId) {
   const [row] = await query(
-    `SELECT discussionId, categoryId, title, slug, createdBy, createdAt, updatedAt, lastPostAt, lastPostBy, isLocked, isSticky, isArchived
+    `SELECT discussionId, categoryId, title, slug, createdBy, createdAt, updatedAt, lastPostAt, lastPostBy, isLocked, isSticky, isArchived, status, publishAt, viewCount,
+            discordThreadId, discordStarterMessageId
        FROM forumDiscussions
       WHERE discussionId = ?
       LIMIT 1`,
@@ -413,6 +425,11 @@ export async function getDiscussionWithCategory(discussionId) {
             d.isLocked,
             d.isSticky,
             d.isArchived,
+            d.status,
+            d.publishAt,
+            d.viewCount,
+            d.discordThreadId,
+            d.discordStarterMessageId,
             c.name       AS categoryName,
             c.slug       AS categorySlug,
             c.description AS categoryDescription,
@@ -515,38 +532,75 @@ async function recalculateDiscussionMeta(discussionId) {
   }
 }
 
-export async function createDiscussion({ categoryId, userId, title, content }) {
+export async function createDiscussion({
+  categoryId,
+  userId,
+  title,
+  content,
+  status = "published",
+  publishAt = null,
+  origin = ORIGIN.WEB,
+  discordThreadId = null,
+  discordStarterMessageId = null,
+}) {
   content = sanitizeForumHtml(content);
-  const slug = await ensureUniqueDiscussionSlug(categoryId, title, null);
+  const source = origin === ORIGIN.DISCORD ? "discord" : "web";
 
-  const result = await query(
-    `INSERT INTO forumDiscussions
-      (categoryId, title, slug, createdBy, lastPostBy)
-    VALUES (?, ?, ?, ?, ?)`,
-    [categoryId, title, slug, userId, userId]
-  );
+  // The discussion and its original post are written together, so a failed
+  // post insert can't leave an empty thread. The slug lookup is check-then-
+  // insert, so a same-title thread created at the same moment can still hit
+  // the (categoryId, slug) unique key: roll back and pick the next free slug.
+  const MAX_SLUG_ATTEMPTS = 3;
+  let discussionId;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      discussionId = await withPoolTransaction(async (q) => {
+        const slug = await ensureUniqueDiscussionSlug(categoryId, title, null, q);
+        const result = await q(
+          `INSERT INTO forumDiscussions
+            (categoryId, title, slug, createdBy, lastPostBy, status, publishAt, discordThreadId, discordStarterMessageId)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [categoryId, title, slug, userId, userId, status, publishAt, discordThreadId, discordStarterMessageId]
+        );
+        const newId = result.insertId;
 
-  const discussionId = result.insertId || result?.[0]?.insertId;
-
-  await query(
-    `INSERT INTO forumPosts
-      (discussionId, userId, content, isOriginal)
-    VALUES (?, ?, ?, 1)`,
-    [discussionId, userId, content]
-  );
+        await q(
+          `INSERT INTO forumPosts
+            (discussionId, userId, content, isOriginal, discordMessageId, source)
+          VALUES (?, ?, ?, 1, ?, ?)`,
+          [newId, userId, content, discordStarterMessageId, source]
+        );
+        return newId;
+      });
+      break;
+    } catch (error) {
+      const slugConflict =
+        error?.code === "ER_DUP_ENTRY" && String(error?.message || "").includes("slug");
+      if (!slugConflict || attempt >= MAX_SLUG_ATTEMPTS) throw error;
+    }
+  }
 
   await recalculateDiscussionMeta(discussionId);
+
+  if (status === "published") {
+    emitForumEvent(FORUM_EVENTS.DISCUSSION_CREATED, { discussionId, categoryId, origin });
+  }
 
   return getDiscussionRow(discussionId);
 }
 
-export async function updateDiscussion(discussionId, { title, content, editorUserId }) {
+export async function updateDiscussion(discussionId, { title, content, editorUserId, origin = ORIGIN.WEB }) {
   const discussion = await getDiscussionRow(discussionId);
   if (!discussion) {
     return null;
   }
 
+  let titleChanged = false;
+  let contentChanged = false;
+
   if (title && title !== discussion.title) {
+    titleChanged = true;
     await query(
       `UPDATE forumDiscussions
           SET title = ?,
@@ -560,6 +614,7 @@ export async function updateDiscussion(discussionId, { title, content, editorUse
     content = sanitizeForumHtml(content);
     const originalPost = await getOriginalPost(discussionId);
     if (originalPost && originalPost.content !== content) {
+      contentChanged = true;
       await recordPostRevision(originalPost.postId, editorUserId, originalPost.content);
 
       await query(
@@ -579,26 +634,78 @@ export async function updateDiscussion(discussionId, { title, content, editorUse
     [discussionId]
   );
 
+  if ((titleChanged || contentChanged) && discussion.status === "published") {
+    emitForumEvent(FORUM_EVENTS.DISCUSSION_UPDATED, {
+      discussionId,
+      categoryId: discussion.categoryId,
+      titleChanged,
+      contentChanged,
+      origin,
+    });
+  }
+
   return getDiscussionRow(discussionId);
 }
 
-export async function deleteDiscussion(discussionId) {
+export async function deleteDiscussion(discussionId, { origin = ORIGIN.WEB } = {}) {
+  const discussion = await getDiscussionRow(discussionId);
   await query(`DELETE FROM forumDiscussions WHERE discussionId = ?`, [discussionId]);
+  if (discussion) {
+    emitForumEvent(FORUM_EVENTS.DISCUSSION_DELETED, {
+      discussionId,
+      categoryId: discussion.categoryId,
+      discordThreadId: discussion.discordThreadId,
+      origin,
+    });
+  }
 }
 
-export async function moveDiscussion(discussionId, newCategoryId) {
+export async function moveDiscussion(discussionId, newCategoryId, { origin = ORIGIN.WEB } = {}) {
+  const discussion = await getDiscussionRow(discussionId);
   await query(
     `UPDATE forumDiscussions SET categoryId = ?, updatedAt = NOW() WHERE discussionId = ?`,
     [newCategoryId, discussionId]
   );
+  if (discussion?.discordThreadId && Number(discussion.categoryId) !== Number(newCategoryId)) {
+    // A Discord post cannot follow the discussion to another channel; the old
+    // post is closed by the bridge (CLOSE_MOVED_THREAD, which takes the thread
+    // id from the event below). Unmap it now so later website changes are not
+    // sent to the closed post and Discord deletes/edits there no longer touch
+    // the moved discussion.
+    await query(
+      `UPDATE forumDiscussions SET discordThreadId = NULL, discordStarterMessageId = NULL WHERE discussionId = ?`,
+      [discussionId]
+    );
+    await query(
+      `UPDATE forumPosts SET discordMessageId = NULL WHERE discussionId = ? AND discordMessageId IS NOT NULL`,
+      [discussionId]
+    );
+  }
+  if (discussion && discussion.categoryId !== newCategoryId) {
+    emitForumEvent(FORUM_EVENTS.DISCUSSION_MOVED, {
+      discussionId,
+      fromCategoryId: discussion.categoryId,
+      toCategoryId: newCategoryId,
+      discordThreadId: discussion.discordThreadId,
+      origin,
+    });
+  }
 }
 
-export async function createReply({ discussionId, userId, content, replyToPostId = null }) {
+export async function createReply({
+  discussionId,
+  userId,
+  content,
+  replyToPostId = null,
+  origin = ORIGIN.WEB,
+  discordMessageId = null,
+}) {
   content = sanitizeForumHtml(content);
+  const source = origin === ORIGIN.DISCORD ? "discord" : "web";
   const result = await query(
-    `INSERT INTO forumPosts (discussionId, userId, replyToPostId, content, isOriginal)
-     VALUES (?, ?, ?, ?, 0)`,
-    [discussionId, userId, replyToPostId || null, content]
+    `INSERT INTO forumPosts (discussionId, userId, replyToPostId, content, isOriginal, discordMessageId, source)
+     VALUES (?, ?, ?, ?, 0, ?, ?)`,
+    [discussionId, userId, replyToPostId || null, content, discordMessageId, source]
   );
 
   const postId = result.insertId || result?.[0]?.insertId;
@@ -612,12 +719,15 @@ export async function createReply({ discussionId, userId, content, replyToPostId
     [userId, discussionId]
   );
 
+  emitForumEvent(FORUM_EVENTS.POST_CREATED, { postId, discussionId, origin });
+
   return postId;
 }
 
 export async function getPostById(postId) {
   const [row] = await query(
-    `SELECT postId, discussionId, userId, replyToPostId, content, isOriginal, createdAt, updatedAt
+    `SELECT postId, discussionId, userId, replyToPostId, content, isOriginal, createdAt, updatedAt,
+            discordMessageId, source
        FROM forumPosts
       WHERE postId = ?
       LIMIT 1`,
@@ -627,7 +737,7 @@ export async function getPostById(postId) {
   return row || null;
 }
 
-export async function updatePost(postId, { content, editorUserId }) {
+export async function updatePost(postId, { content, editorUserId, origin = ORIGIN.WEB }) {
   content = sanitizeForumHtml(content);
   const post = await getPostById(postId);
   if (!post) {
@@ -659,10 +769,17 @@ export async function updatePost(postId, { content, editorUserId }) {
     await recalculateDiscussionMeta(post.discussionId);
   }
 
+  emitForumEvent(FORUM_EVENTS.POST_UPDATED, {
+    postId,
+    discussionId: post.discussionId,
+    isOriginal: !!post.isOriginal,
+    origin,
+  });
+
   return getPostById(postId);
 }
 
-export async function deletePost(postId) {
+export async function deletePost(postId, { origin = ORIGIN.WEB } = {}) {
   const post = await getPostById(postId);
   if (!post) {
     return;
@@ -671,6 +788,13 @@ export async function deletePost(postId) {
   await query(`DELETE FROM forumPosts WHERE postId = ?`, [postId]);
 
   await recalculateDiscussionMeta(post.discussionId);
+
+  emitForumEvent(FORUM_EVENTS.POST_DELETED, {
+    postId,
+    discussionId: post.discussionId,
+    discordMessageId: post.discordMessageId || null,
+    origin,
+  });
 }
 
 async function fetchUserSummaries(userIds) {
@@ -878,7 +1002,7 @@ async function fetchUserSummaries(userIds) {
 
 export async function getDiscussionPosts(discussionId) {
   const rows = await query(
-    `SELECT postId, discussionId, userId, replyToPostId, content, isOriginal, createdAt, updatedAt
+    `SELECT postId, discussionId, userId, replyToPostId, content, isOriginal, createdAt, updatedAt, source
        FROM forumPosts
       WHERE discussionId = ?
       ORDER BY createdAt ASC, postId ASC`,
@@ -956,6 +1080,7 @@ export async function getRecentDiscussions({
     `SELECT COUNT(*) AS total
        FROM forumDiscussions
       WHERE categoryId IN (${placeholders})
+        AND status = 'published'
         ${includeArchived ? "" : "AND isArchived = 0"}`,
     categoryIds
   );
@@ -975,11 +1100,13 @@ export async function getRecentDiscussions({
             d.isLocked,
             d.isSticky,
             d.isArchived,
+            d.viewCount,
             c.name AS categoryName,
             c.slug AS categorySlug
        FROM forumDiscussions d
        JOIN forumCategories c ON c.categoryId = d.categoryId
       WHERE d.categoryId IN (${placeholders})
+        AND d.status = 'published'
         ${includeArchived ? "" : "AND d.isArchived = 0"}
       ORDER BY d.isSticky DESC, d.lastPostAt DESC, d.discussionId DESC
       LIMIT ? OFFSET ?`,
@@ -1070,12 +1197,13 @@ export async function getLatestDiscussions({ categoryIds = [], limit = 4, excerp
   const placeholders = categoryIds.map(() => "?").join(",");
   const rows = await query(
     `SELECT d.discussionId, d.categoryId, d.title, d.slug, d.createdBy, d.createdAt,
-            d.updatedAt, d.lastPostAt, d.lastPostBy, d.isLocked, d.isSticky, d.isArchived,
+            d.updatedAt, d.lastPostAt, d.lastPostBy, d.isLocked, d.isSticky, d.isArchived, d.viewCount,
             c.name AS categoryName, c.slug AS categorySlug
        FROM forumDiscussions d
        JOIN forumCategories c ON c.categoryId = d.categoryId
       WHERE d.categoryId IN (${placeholders})
         AND d.isArchived = 0
+        AND d.status = 'published'
       ORDER BY d.createdAt DESC, d.discussionId DESC
       LIMIT ?`,
     [...categoryIds, limit]
@@ -1136,7 +1264,7 @@ export async function getCategoryDiscussions({
   });
 }
 
-export async function setDiscussionFlags(discussionId, flags = {}) {
+export async function setDiscussionFlags(discussionId, flags = {}, { origin = ORIGIN.WEB } = {}) {
   const updates = [];
   const params = [];
 
@@ -1169,7 +1297,174 @@ export async function setDiscussionFlags(discussionId, flags = {}) {
     params
   );
 
-  return getDiscussionRow(discussionId);
+  const updated = await getDiscussionRow(discussionId);
+  if (updated && (flags.isLocked !== undefined || flags.isArchived !== undefined)) {
+    emitForumEvent(FORUM_EVENTS.DISCUSSION_FLAGS, {
+      discussionId,
+      categoryId: updated.categoryId,
+      isLocked: updated.isLocked,
+      isArchived: updated.isArchived,
+      origin,
+    });
+  }
+  return updated;
+}
+
+/**
+ * Bump a discussion's view counter by one. Best-effort and deliberately not
+ * awaited on the critical path: a failed counter write must never stop the
+ * thread from rendering. Deduplication (once per session) is the caller's job
+ * -- see routes/forumRoutes.js -- so this just does the increment.
+ */
+export async function incrementDiscussionViews(discussionId) {
+  const id = Number.parseInt(discussionId, 10);
+  if (!Number.isFinite(id) || id <= 0) return;
+  await query(
+    `UPDATE forumDiscussions SET viewCount = viewCount + 1 WHERE discussionId = ?`,
+    [id]
+  );
+}
+
+/**
+ * A user's own unpublished threads (drafts and scheduled), newest first, for the
+ * "My drafts" page. Includes the category name/slug so each can link out.
+ */
+export async function getUserDraftDiscussions(userId) {
+  const id = Number.parseInt(userId, 10);
+  if (!Number.isFinite(id) || id <= 0) return [];
+
+  const rows = await query(
+    `SELECT d.discussionId, d.categoryId, d.title, d.slug, d.createdBy, d.createdAt,
+            d.updatedAt, d.lastPostAt, d.lastPostBy, d.isLocked, d.isSticky, d.isArchived,
+            d.status, d.publishAt, d.viewCount,
+            c.name AS categoryName, c.slug AS categorySlug
+       FROM forumDiscussions d
+       JOIN forumCategories c ON c.categoryId = d.categoryId
+      WHERE d.createdBy = ?
+        AND d.status IN ('draft','scheduled')
+      ORDER BY d.updatedAt DESC, d.discussionId DESC`,
+    [id]
+  );
+
+  return rows.map((row) => ({
+    ...mapDiscussionRow(row),
+    categoryName: row.categoryName,
+    categorySlug: row.categorySlug,
+  }));
+}
+
+/**
+ * Scheduled (not yet published) threads, soonest first, with their category.
+ * Pass `categoryId` to limit to one board and `createdBy` to limit to one
+ * author (a regular member only ever sees their own). Drafts are excluded:
+ * those stay private to their author.
+ */
+export async function getScheduledDiscussions({ categoryId = null, createdBy = null } = {}) {
+  const where = ["d.status = 'scheduled'"];
+  const params = [];
+  if (categoryId != null) {
+    const cid = Number.parseInt(categoryId, 10);
+    if (!Number.isFinite(cid) || cid <= 0) return [];
+    where.push("d.categoryId = ?");
+    params.push(cid);
+  }
+  if (createdBy != null) {
+    const uid = Number.parseInt(createdBy, 10);
+    if (!Number.isFinite(uid) || uid <= 0) return [];
+    where.push("d.createdBy = ?");
+    params.push(uid);
+  }
+
+  const rows = await query(
+    `SELECT d.discussionId, d.categoryId, d.title, d.slug, d.createdBy, d.createdAt,
+            d.updatedAt, d.lastPostAt, d.lastPostBy, d.isLocked, d.isSticky, d.isArchived,
+            d.status, d.publishAt, d.viewCount,
+            c.name AS categoryName, c.slug AS categorySlug,
+            u.username AS authorUsername
+       FROM forumDiscussions d
+       JOIN forumCategories c ON c.categoryId = d.categoryId
+       LEFT JOIN users u ON u.userId = d.createdBy
+      WHERE ${where.join(" AND ")}
+      ORDER BY d.publishAt IS NULL, d.publishAt ASC, d.discussionId ASC`,
+    params
+  );
+
+  return rows.map((row) => ({
+    ...mapDiscussionRow(row),
+    categoryName: row.categoryName,
+    categorySlug: row.categorySlug,
+    authorUsername: row.authorUsername || null,
+  }));
+}
+
+/**
+ * Publish a draft or scheduled thread now: clear the schedule and stamp its
+ * post time to the moment it goes live, so it sorts in as a fresh discussion
+ * rather than back-dated to when the draft was written. The original post's
+ * timestamp is moved too, so "Posted ..." on the thread matches.
+ */
+export async function publishDiscussion(discussionId) {
+  const id = Number.parseInt(discussionId, 10);
+  if (!Number.isFinite(id) || id <= 0) return null;
+
+  // Only the call that actually flips the status re-stamps the original post;
+  // a repeat publish (double submit, cron racing the scheduler) changes nothing.
+  const didPublish = await withPoolTransaction(async (q) => {
+    const publishResult = await q(
+      `UPDATE forumDiscussions
+          SET status = 'published',
+              publishAt = NULL,
+              createdAt = NOW(),
+              lastPostAt = NOW(),
+              updatedAt = NOW()
+        WHERE discussionId = ?
+          AND status IN ('draft','scheduled')`,
+      [id]
+    );
+    if (Number(publishResult?.affectedRows ?? 0) === 0) return false;
+
+    await q(
+      `UPDATE forumPosts
+          SET createdAt = NOW(),
+              updatedAt = NOW()
+        WHERE discussionId = ?
+          AND isOriginal = 1`,
+      [id]
+    );
+    return true;
+  });
+
+  const published = await getDiscussionRow(id);
+  if (published && didPublish) {
+    emitForumEvent(FORUM_EVENTS.DISCUSSION_CREATED, {
+      discussionId: id,
+      categoryId: published.categoryId,
+      origin: ORIGIN.WEB,
+    });
+  }
+  return published;
+}
+
+/**
+ * Publish every scheduled thread whose time has come. Called by the forum
+ * scheduler cron. Returns the ids it published, so the cron can log them.
+ */
+export async function publishDueScheduledDiscussions() {
+  const due = await query(
+    `SELECT discussionId
+       FROM forumDiscussions
+      WHERE status = 'scheduled'
+        AND publishAt IS NOT NULL
+        AND publishAt <= NOW()`
+  );
+
+  const published = [];
+  for (const row of due) {
+    // eslint-disable-next-line no-await-in-loop
+    await publishDiscussion(row.discussionId);
+    published.push(row.discussionId);
+  }
+  return published;
 }
 
 export async function getPostRevisions(postId) {

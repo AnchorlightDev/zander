@@ -49,12 +49,32 @@ enum announcements_type {
   tip
   web
   popup
+  hologram
 }
 
-enum scheduledDiscordMessages_status {
-  scheduled
-  sent
+enum scheduled_jobs_scheduleType {
+  once
+  recurring
+}
+
+enum scheduled_jobs_frequency {
+  daily
+  weekly
+  monthly
+}
+
+enum scheduled_job_runs_status {
+  running
+  succeeded
+  partial
   failed
+  missed
+  skipped
+}
+
+enum scheduled_job_runs_triggerType {
+  schedule
+  manual
 }
 
 enum discord_punishments_type {
@@ -212,6 +232,51 @@ model forumCategories {
   parent           forumCategories?  @relation("CategoryChildren", fields: [parentCategoryId], references: [categoryId], onDelete: SetNull)
   children         forumCategories[] @relation("CategoryChildren")
   discussions      forumDiscussions[]
+  discordBridge    forumBridgeChannels?
+}
+
+model forumBridgeChannels {
+  bridgeId     Int             @id @default(autoincrement())
+  categoryId   Int             @unique
+  guildId      String          @db.VarChar(32)
+  channelId    String          @unique @db.VarChar(32)
+  webhookId    String?         @db.VarChar(32)
+  enabled      Int             @default(1) @db.TinyInt
+  lastSyncedAt DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  category     forumCategories @relation(fields: [categoryId], references: [categoryId], onDelete: Cascade)
+}
+
+model forumPostReactions {
+  reactionId Int        @id @default(autoincrement())
+  postId     Int
+  userId     Int
+  emoji      String     @db.VarChar(100)
+  source     String     @default("web") @db.VarChar(16)
+  createdAt  DateTime   @default(now())
+
+  post       forumPosts @relation(fields: [postId], references: [postId], onDelete: Cascade)
+
+  @@unique([postId, userId, emoji])
+  @@index([postId])
+}
+
+model forumSyncOutbox {
+  taskId        Int       @id @default(autoincrement())
+  action        String    @db.VarChar(32)
+  discussionId  Int?
+  postId        Int?
+  payload       String?   @db.Text
+  status        String    @default("pending") @db.VarChar(16)
+  attempts      Int       @default(0)
+  lastError     String?   @db.Text
+  nextAttemptAt DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt])
 }
 
 model forumDiscussions {
@@ -227,12 +292,18 @@ model forumDiscussions {
   isLocked     Int             @default(0) @db.TinyInt
   isSticky     Int             @default(0) @db.TinyInt
   isArchived   Int             @default(0) @db.TinyInt
+  status       String          @default("published") @db.VarChar(16)
+  publishAt    DateTime?
+  viewCount    Int             @default(0)
+  discordThreadId         String? @unique @db.VarChar(32)
+  discordStarterMessageId String? @db.VarChar(32)
 
   category     forumCategories @relation(fields: [categoryId], references: [categoryId])
   posts        forumPosts[]
   poll         forumPolls?
 
   @@unique([categoryId, slug])
+  @@index([status, publishAt])
 }
 
 model forumPosts {
@@ -245,11 +316,14 @@ model forumPosts {
   isOriginal   Int                  @default(0) @db.TinyInt
   createdAt    DateTime             @default(now())
   updatedAt    DateTime             @updatedAt
+  discordMessageId String?          @unique @db.VarChar(32)
+  source       String               @default("web") @db.VarChar(16)
 
   discussion   forumDiscussions     @relation(fields: [discussionId], references: [discussionId])
   parentPost   forumPosts?          @relation("PostReplies", fields: [parentPostId], references: [postId])
   replies      forumPosts[]         @relation("PostReplies")
   revisions    forumPostRevisions[]
+  reactions    forumPostReactions[]
   replyToPost  forumPosts?          @relation("ForumPostReplies", fields: [replyToPostId], references: [postId], onDelete: SetNull)
   replyToReplies forumPosts[]       @relation("ForumPostReplies")
 
@@ -315,6 +389,7 @@ model servers {
   serverId              Int                 @id @default(autoincrement())
   displayName           String?             @db.Text
   serverConnectionAddress String?           @db.Text
+  velocityName          String?             @unique @db.VarChar(64)
   bedrockAddress        String?             @db.VarChar(255)
   serverType            servers_serverType?
   position              Int?
@@ -337,8 +412,18 @@ model gameSessions {
   @@index([userId], map: "gameSessions_userId_idx")
 }
 
+model announcement_posts {
+  postId        Int             @id @default(autoincrement())
+  title         String?         @db.VarChar(120)
+  createdBy     Int?
+  createdAt     DateTime        @default(now()) @db.DateTime(3)
+  updatedAt     DateTime        @default(now()) @db.DateTime(3)
+  announcements announcements[]
+}
+
 model announcements {
   announcementId     Int                  @id @default(autoincrement())
+  postId             Int
   /// NULL for rows that predate 0057_announcement_created_at; see that migration.
   createdAt          DateTime?
   enabled            Boolean              @default(true)
@@ -348,25 +433,75 @@ model announcements {
   link               String?              @db.Text
   popupButtonText    String?              @db.VarChar(60)
   popupImageUrl      String?              @db.Text
+  // Hologram-platform columns (type = hologram). Hologram text lives in
+  // colourMessageFormat; body holds a colour-code-stripped copy. Expiry reuses endDate.
+  hologramGroup         String?           @db.VarChar(64)
+  sortOrder             Int?
+  countdownTo           DateTime?         @db.DateTime(3)
+  countdownFinishedText String?           @db.VarChar(512)
+  /// tip only: JSON array of lower-case Velocity server names; NULL/[] = all servers.
+  targetServers      Json?
   startDate          DateTime?
   endDate            DateTime?
   updatedDate        DateTime?
+  post               announcement_posts   @relation(fields: [postId], references: [postId], onDelete: Cascade)
+
+  @@index([postId], map: "announcements_postId_idx")
 }
 
-model scheduledDiscordMessages {
-  scheduleId        Int                             @id @default(autoincrement())
-  channelId         String                          @db.VarChar(50)
-  embedTitle        String?                         @db.VarChar(255)
-  embedDescription  String?                         @db.Text
-  embedColor        String?                         @db.VarChar(20)
-  scheduledFor      DateTime
-  createdBy         Int
-  createdAt         DateTime                        @default(now())
-  sentAt            DateTime?
-  status            scheduledDiscordMessages_status @default(scheduled)
-  lastError         String?                         @db.Text
+model scheduled_jobs {
+  id             Int                          @id @default(autoincrement())
+  title          String                       @db.VarChar(160)
+  description    String?                      @db.Text
+  enabled        Boolean                      @default(true)
+  scheduleType   scheduled_jobs_scheduleType  @default(once)
+  runAt          DateTime?                    @db.DateTime(3)
+  frequency      scheduled_jobs_frequency?
+  recurInterval  Int                          @default(1)
+  byWeekday      String?                      @db.VarChar(32)
+  byMonthDay     Int?
+  timeOfDay      String?                      @db.VarChar(5)
+  timezone       String                       @default("Australia/Sydney") @db.VarChar(64)
+  untilDate      DateTime?                    @db.DateTime(3)
+  nextRunAt      DateTime?                    @db.DateTime(3)
+  runNumberStart Int                          @default(1)
+  createdBy      Int?
+  updatedBy      Int?
+  createdAt      DateTime                     @default(now()) @db.DateTime(3)
+  updatedAt      DateTime                     @default(now()) @db.DateTime(3)
+  actions        scheduled_job_actions[]
+  runs           scheduled_job_runs[]
 
-  @@index([status, scheduledFor], map: "scheduledDiscordMessages_status_scheduledFor_idx")
+  @@index([enabled, nextRunAt], map: "scheduled_jobs_due_idx")
+}
+
+model scheduled_job_actions {
+  id              Int            @id @default(autoincrement())
+  jobId           Int
+  sortOrder       Int            @default(0)
+  actionType      String         @db.VarChar(32)
+  payload         Json?
+  continueOnError Boolean        @default(false)
+  job             scheduled_jobs @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, sortOrder], map: "scheduled_job_actions_job_idx")
+}
+
+model scheduled_job_runs {
+  id          Int                            @id @default(autoincrement())
+  jobId       Int
+  dueAt       DateTime                       @db.DateTime(3)
+  status      scheduled_job_runs_status      @default(running)
+  startedAt   DateTime?                      @db.DateTime(3)
+  finishedAt  DateTime?                      @db.DateTime(3)
+  triggerType scheduled_job_runs_triggerType @default(schedule)
+  triggeredBy Int?
+  runNumber   Int?
+  results     Json?
+  job         scheduled_jobs                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, dueAt, triggerType], map: "scheduled_job_runs_unique")
+  @@index([jobId, dueAt], map: "scheduled_job_runs_job_idx")
 }
 
 model applications {
@@ -422,7 +557,7 @@ model forms {
 model formFields {
   fieldId     Int     @id @default(autoincrement())
   formId      Int
-  label       String  @db.VarChar(255)
+  label       String  @db.Text
   fieldKey    String  @db.VarChar(64)
   fieldType   String  @default("text") @db.VarChar(32)
   placeholder String? @db.VarChar(255)
@@ -671,22 +806,6 @@ model creator_content_notifications {
 }
 
 /// Dashboard-managed frames for the in-game rotating holograms (zander-hub).
-model hologram_messages {
-  id              Int      @id @default(autoincrement())
-  hologram_group  String   @default("default") @db.VarChar(64)
-  message         String   @db.Text
-  link            String?  @db.VarChar(512)
-  countdown_to            DateTime? @db.DateTime(3)
-  countdown_finished_text String?   @db.VarChar(512)
-  expires_at              DateTime? @db.DateTime(3)
-  sort_order      Int      @default(0)
-  enabled         Int      @default(1) @db.TinyInt
-  created_at      DateTime @default(now())
-  updated_at      DateTime @updatedAt
-
-  @@index([hologram_group, enabled, sort_order], map: "hologram_messages_group_idx")
-}
-
 /// Session store table used by @quixo3/prisma-session-store
 model session {
   id        String   @id @db.VarChar(128)
@@ -1081,6 +1200,7 @@ model webstorePurchases {
   amountCents                  Int
   currency                     String                           @db.VarChar(10)
   isGift                       Int                              @default(0) @db.TinyInt
+  isAnonymous                  Int                              @default(0) @db.TinyInt
   createdAt                    DateTime                         @default(now())
   updatedAt                    DateTime                         @updatedAt
 
@@ -1099,11 +1219,14 @@ model webstoreSubscriptions {
   recipientMinecraftUsername   String                        @db.VarChar(16)
   purchaserMinecraftUsername   String                        @db.VarChar(16)
   purchaserUserId              Int
+  isAnonymous                  Int                           @default(0) @db.TinyInt
   status                       webstoreSubscriptions_status  @default(active)
   currentPeriodStart           DateTime?
   currentPeriodEnd             DateTime?
   cancelAtPeriodEnd            Int                           @default(0) @db.TinyInt
   cancelledAt                  DateTime?
+  /// `created` (unix seconds) of the last Stripe event applied, to drop out-of-order updates.
+  lastStripeEventAt            Int?
   createdAt                    DateTime                      @default(now())
   updatedAt                    DateTime                      @updatedAt
 
@@ -1120,6 +1243,8 @@ model webstoreWebhookEvents {
   eventType       String   @db.VarChar(80)
   payload         Json?
   processedAt     DateTime @default(now())
+  /// Null while the event is claimed but not yet fully processed.
+  completedAt     DateTime?
 
   @@index([purchaseId])
 }
@@ -1166,6 +1291,8 @@ model webstoreTransactions {
   counterpartyMinecraftUsername  String   @db.VarChar(16)
   amountCents                    Int
   currency                       String   @db.VarChar(10)
+  /// Stripe object the row came from (checkout:, invoice:, refund:, dispute:); unique so webhook retries cannot double-count.
+  stripeRef                      String?  @unique(map: "uq_webstoreTransactions_stripeRef") @db.VarChar(191)
   createdAt                      DateTime @default(now())
 
   @@index([userId])
@@ -1345,6 +1472,8 @@ model financeTransactions {
   vendorId         Int?
   description      String                    @default("") @db.VarChar(500)
   notes            String?                   @db.Text
+  /// Set on rows written automatically (e.g. "webstore:checkout:cs_..."), unique so a retry cannot duplicate them.
+  externalRef      String?                   @unique(map: "uq_financeTransactions_externalRef") @db.VarChar(191)
   transactionDate  DateTime                  @db.Date
   isLocked         Int                       @default(0) @db.TinyInt
   createdByUserId  Int

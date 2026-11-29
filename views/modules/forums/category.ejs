@@ -1,6 +1,7 @@
 <%- include("../../modules/header.ejs", {
     pageTitle: `${pageTitle} :: Forums`,
-    pageDescription: category && category.description ? category.description : `Discussions in ${pageTitle}`
+    pageDescription: category && category.description ? category.description : `Discussions in ${pageTitle}`,
+    pageRobots: "noindex, follow"
 }) %>
 
 <%- include("../../modules/navigationBar.ejs") %>
@@ -42,6 +43,26 @@
             <% } %>
           </div>
 
+          <% if (typeof scheduledDiscussions !== 'undefined' && scheduledDiscussions.length) { %>
+            <div class="alert alert-info mb-3">
+              <div class="fw-semibold mb-2">
+                <i class="fa-regular fa-clock me-1"></i>Scheduled
+                <span class="fw-normal small text-muted">· not public yet<%= canModerate ? '' : ', only you can see these' %></span>
+              </div>
+              <ul class="list-unstyled mb-0">
+                <% scheduledDiscussions.forEach(function(d) { %>
+                  <li class="d-flex flex-wrap justify-content-between gap-2 py-1">
+                    <a href="/forums/discussion/<%= d.discussionId %>/<%= d.slug %>" class="fw-semibold"><%= d.title %></a>
+                    <span class="small text-muted">
+                      <% if (canModerate && d.authorUsername) { %>by <%= d.authorUsername %> · <% } %>
+                      <% if (d.publishAt) { %>publishes <span data-relative-time="<%= new Date(d.publishAt).toISOString() %>" data-relative-format="datetime"></span><% } %>
+                    </span>
+                  </li>
+                <% }); %>
+              </ul>
+            </div>
+          <% } %>
+
           <% if (!discussions.length) { %>
             <div class="text-center py-5 text-muted">
               <i class="fa-regular fa-comments fa-2x mb-3"></i>
@@ -55,6 +76,7 @@
                   <tr>
                     <th scope="col">Discussion</th>
                     <th scope="col" class="text-center">Replies</th>
+                    <th scope="col" class="text-center">Views</th>
                     <th scope="col">Latest Post</th>
                   </tr>
                 </thead>
@@ -82,6 +104,7 @@
                         </div>
                       </td>
                       <td class="text-center"><strong><%= discussion.replyCount %></strong></td>
+                      <td class="text-center text-muted"><%= (discussion.viewCount || 0).toLocaleString() %></td>
                       <td>
                         <% if (discussion.latestPost && discussion.latestPost.user) { %>
                           <div class="forums-latest-post d-flex align-items-center">
@@ -124,6 +147,7 @@
                       started by <a href="/profile/<%= discussion.author.username %>"><%= discussion.author.username %></a>
                     <% } %>
                     · <span data-relative-time="<%= new Date(discussion.createdAt).toISOString() %>"></span>
+                    · <i class="fa-regular fa-eye" aria-hidden="true"></i> <%= (discussion.viewCount || 0).toLocaleString() %>
                   </div>
                   <% if (discussion.latestPost && discussion.latestPost.user) { %>
                     <div class="d-flex align-items-center">

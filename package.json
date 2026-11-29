@@ -1,6 +1,6 @@
 {
   "name": "modularsoft-zander-web",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "The web component of the Zander project that contains database, API and website.",
   "main": "app.js",
   "scripts": {
@@ -46,6 +46,7 @@
     "ejs": "^3.1.7",
     "fastify": "^5.12.4",
     "jose": "^5.10.0",
+    "luxon": "3.4.4",
     "moment": "^2.29.2",
     "mysql2": "^3.11.3",
     "node-cron": "^4.6.0",

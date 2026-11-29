@@ -1,5 +1,6 @@
 import { getMenuGroups } from "../../admin/pageRegistry.js";
-import { getUserPermissions } from "../../controllers/userController.js";
+import { getUserPermissions, UserGetter } from "../../controllers/userController.js";
+import { webLoginBlockReason } from "../../controllers/userAccountState.js";
 import { isSessionPermissionsInvalidated } from "../../controllers/rankSyncController.js";
 
 import dashboardSiteRoute from "./dashboard.js";
@@ -18,6 +19,7 @@ import dashboardUsersRoute from "./users.js";
 import dashboardFinanceRoute from "./finance.js";
 import dashboardWebstoreRoute from "./webstore.js";
 import dashboardRankCatalogRoute from "./rankCatalog.js";
+import dashboardWrappedRoute from "./wrapped.js";
 import dashboardWebstoreCategoriesRoute from "./webstoreCategories.js";
 import dashboardWebstoreProductsRoute from "./webstoreProducts.js";
 import dashboardApiClientsRoute from "./apiClients.js";
@@ -27,7 +29,6 @@ import dashboardFormsRoute from "./forms.js";
 import dashboardPagesRoute from "./pages.js";
 import dashboardMenusRoute from "./menus.js";
 import dashboardResourcesRoute from "./resources.js";
-import dashboardHologramsRoute from "./holograms.js";
 import { hasStaffFlag } from "../../lib/permissions/staffFlag.mjs";
 
 export default function dashboardSiteRoutes(
@@ -97,6 +98,15 @@ export default function dashboardSiteRoutes(
       return;
     }
 
+    // Disabling an account must also end sessions that already exist; this
+    // re-check runs on the same interval as the permission refresh.
+    const account = await new UserGetter().byUserId(req.session.user.userId);
+    if (webLoginBlockReason(account)) {
+      delete req.session.user;
+      req.session.authenticated = false;
+      return;
+    }
+
     const refreshedPermissions = await refreshWithinDeadline(req.session.user);
     if (!refreshedPermissions) return; // still loading: keep the current permissions for this page
     const rankSlugs = refreshedPermissions.userRanks || [];
@@ -145,6 +155,7 @@ export default function dashboardSiteRoutes(
   dashboardFinanceRoute(app, fetch, config, db, features, lang);
   dashboardWebstoreRoute(app, fetch, config, db, features, lang);
   dashboardRankCatalogRoute(app, config, db, features, lang);
+  dashboardWrappedRoute(app, config, features, lang);
   dashboardWebstoreCategoriesRoute(app, config, db, features, lang);
   dashboardWebstoreProductsRoute(app, config, db, features, lang);
   dashboardApiClientsRoute(app, config, db, features, lang);
@@ -154,5 +165,4 @@ export default function dashboardSiteRoutes(
   dashboardPagesRoute(app, config, db, features, lang);
   dashboardMenusRoute(app, config, db, features, lang);
   dashboardResourcesRoute(app, config, db, features, lang);
-  dashboardHologramsRoute(app, config, db, features, lang);
 }

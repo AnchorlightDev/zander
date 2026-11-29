@@ -6,9 +6,7 @@
   function renderParentOptions(categories, depth, selectedId, excludeId) {
     categories.forEach(function (category) {
       if (excludeId && category.categoryId === excludeId) {
-        if (category.children && category.children.length) {
-          renderParentOptions(category.children, depth + 1, selectedId, excludeId);
-        }
+        // Skip the category and its descendants: either as parent would make a cycle.
       } else {
 %>
   <option value="<%= category.categoryId %>" <%= selectedId === category.categoryId ? 'selected' : '' %>>
@@ -29,6 +27,9 @@
     <td>
       <div class="forums-admin-category-name" style="padding-left: <%= depth * 20 %>px;">
         <strong><%= row.name %></strong>
+        <% if (typeof bridgedCategoryIds !== 'undefined' && bridgedCategoryIds.includes(row.categoryId)) { %>
+          <span class="badge ms-1" style="background-color:#5865f2;" title="Bridged to a Discord forum channel"><i class="fa-brands fa-discord"></i> Bridged</span>
+        <% } %>
         <% if (row.description) { %>
           <div class="text-muted small"><%= row.description %></div>
         <% } %>
@@ -117,6 +118,37 @@
               <label class="form-label" for="editCategoryDescription">Description</label>
               <textarea class="form-control" id="editCategoryDescription" name="description" rows="2"><%= categoryToEdit.description || '' %></textarea>
             </div>
+            <div class="col-12">
+              <label class="form-label" for="editCategoryDiscordChannel">Discord updates channel</label>
+              <% const curChan = categoryToEdit.discordUpdateChannelId || ""; %>
+              <% if (typeof updateChannels !== "undefined" && updateChannels && updateChannels.length) { %>
+                <% const knownChan = updateChannels.some(function (c) { return c.id === curChan; }); %>
+                <select class="form-select" id="editCategoryDiscordChannel" name="discordUpdateChannelId" data-discord-picker data-placeholder="Search channels…">
+                  <option value="">None — updates off</option>
+                  <% if (curChan && !knownChan) { %>
+                    <option value="<%= curChan %>" selected>Unknown channel (<%= curChan %>)</option>
+                  <% } %>
+                  <% let grp = null; %>
+                  <% updateChannels.forEach(function (c) { %>
+                    <% if (c.group !== grp) { %>
+                      <% if (grp !== null) { %></optgroup><% } %>
+                      <% grp = c.group; %>
+                      <optgroup label="<%= grp %>">
+                    <% } %>
+                    <option value="<%= c.id %>" <%= c.id === curChan ? "selected" : "" %>>#<%= c.name %><%= c.announcement ? " (announcements)" : "" %></option>
+                  <% }); %>
+                  <% if (grp !== null) { %></optgroup><% } %>
+                </select>
+              <% } else { %>
+                <input type="text" class="form-control" id="editCategoryDiscordChannel" name="discordUpdateChannelId"
+                       value="<%= curChan %>" placeholder="e.g. 1234567890123456789" pattern="\d{15,25}" maxlength="25">
+                <div class="form-text">Channel list unavailable (bot offline) — paste the channel ID instead.</div>
+              <% } %>
+              <div class="form-text">
+                New topics and replies in this category are posted to this Discord channel by the bot.
+                Set to None to turn it off. Ignored while this category is bridged to a Discord forum channel below (the bridge already mirrors posts there).
+              </div>
+            </div>
             <div class="col-12 d-flex justify-content-between">
               <div>
                 <a class="btn btn-link" href="/dashboard/forums/categories">Cancel</a>
@@ -126,6 +158,74 @@
               </div>
             </div>
           </form>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-header bg-light d-flex align-items-center gap-2">
+          <i class="fa-brands fa-discord" style="color:#5865f2;"></i>
+          <strong>Discord forum bridge</strong>
+          <% if (bridge && bridge.enabled) { %><span class="badge bg-success ms-auto">On</span><% } else { %><span class="badge bg-secondary ms-auto">Off</span><% } %>
+        </div>
+        <div class="card-body">
+          <p class="text-muted small mb-3">
+            Sync this category with a Discord forum channel. New discussions become Discord forum posts and new Discord posts become discussions;
+            replies, edits, deletes, locks, renames and reactions sync both ways. Deleting a Discord post archives the discussion here.
+            Only members whose Discord is linked to a website account can post or react in the channel. Existing content isn't copied.
+          </p>
+
+          <% if (!bridgeEnabled) { %>
+            <div class="alert alert-secondary mb-0">
+              The bridge module is off. Turn on <strong>Forum ↔ Discord bridge</strong> under <a href="/dashboard/modules">Modules</a>.
+            </div>
+          <% } else { %>
+            <% if (!linkedRoleConfigured) { %>
+              <div class="alert alert-warning small">
+                No <strong>Linked account role</strong> is set under <a href="/dashboard/settings">Settings → Discord</a>.
+                Set it before bridging, or only staff will be able to post in the Discord channel.
+              </div>
+            <% } %>
+
+            <% if (bridge && bridge.enabled) { %>
+              <% const currentChannel = (forumChannels.channels || []).find(function (c) { return c.id === bridge.channelId; }); %>
+              <p class="mb-2">
+                Bridged to <strong>#<%= currentChannel ? currentChannel.name : bridge.channelId %></strong>
+                <% if (!currentChannel && forumChannels.available) { %><span class="text-danger small">(channel not found in Discord)</span><% } %>
+              </p>
+              <% if (bridgeStats) { %>
+                <p class="text-muted small mb-3">
+                  Website → Discord queue: <%= bridgeStats.pending %> waiting, <%= bridgeStats.failed %> failed<% if (bridge.lastSyncedAt) { %>, last post sent <span data-relative-time="<%= new Date(bridge.lastSyncedAt).toISOString() %>"></span><% } %>.
+                </p>
+              <% } %>
+              <form action="/dashboard/forums/categories/<%= categoryToEdit.categoryId %>/bridge" method="post" class="d-inline" onsubmit="return confirm('Stop syncing this category with Discord? Nothing is deleted on either side.');">
+                <input type="hidden" name="action" value="disconnect">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Turn off bridge</button>
+              </form>
+            <% } else if (!forumChannels.available) { %>
+              <div class="alert alert-warning mb-0">The Discord bot isn't connected, or no Discord server is set in Settings, so forum channels can't be listed.</div>
+            <% } else if (!forumChannels.channels.length) { %>
+              <div class="alert alert-info mb-0">The Discord server has no forum channels. Create one (e.g. #<%= categoryToEdit.slug %>) and reload this page.</div>
+            <% } else { %>
+              <form action="/dashboard/forums/categories/<%= categoryToEdit.categoryId %>/bridge" method="post" class="row g-2 align-items-end">
+                <input type="hidden" name="action" value="connect">
+                <div class="col-md-8">
+                  <label class="form-label" for="bridgeChannelId">Discord forum channel</label>
+                  <select class="form-select" id="bridgeChannelId" name="channelId" required>
+                    <option value="">Choose a forum channel…</option>
+                    <% forumChannels.channels.forEach(function (c) { %>
+                      <option value="<%= c.id %>" <%= bridge && bridge.channelId === c.id ? 'selected' : '' %>>#<%= c.name %><%= c.parentName ? ' (' + c.parentName + ')' : '' %></option>
+                    <% }); %>
+                  </select>
+                </div>
+                <div class="col-md-4">
+                  <button type="submit" class="btn btn-primary w-100"><i class="fa-brands fa-discord me-1"></i> Bridge channel</button>
+                </div>
+                <div class="col-12">
+                  <div class="form-text">This sets the channel's permissions: @everyone can read but not post or react, the Linked account role can post and react.</div>
+                </div>
+              </form>
+            <% } %>
+          <% } %>
         </div>
       </div>
     <% } else { %>
@@ -212,5 +312,12 @@
     </div>
     </div><!-- /.wrap -->
   </div><!-- /#wpbody-content -->
-  <%- include("../../admin/_footer.ejs") %>
+  <%- include("../../admin/_footer.ejs", { extraScripts: (typeof updateChannels !== "undefined" && updateChannels && updateChannels.length) ? `
+  <link rel="stylesheet" href="/vendors/cdn/tom-select/2.3.1/tom-select.bootstrap5.min.css">
+  <script src="/vendors/cdn/tom-select/2.3.1/tom-select.complete.min.js"></script>
+  <script>
+    document.querySelectorAll("select[data-discord-picker]").forEach(function (el) {
+      new TomSelect(el, { placeholder: el.dataset.placeholder, allowEmptyOption: true, maxOptions: 500, lockOptgroupOrder: true });
+    });
+  </script>` : "" }) %>
 </div><!-- /#wpcontent -->

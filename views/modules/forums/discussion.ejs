@@ -1,6 +1,7 @@
 <%- include("../../modules/header.ejs", {
     pageTitle: `${discussion.title} :: ${category ? category.name : 'Forums'}`,
-    pageDescription: category && category.description ? category.description : "Forum discussion"
+    pageDescription: category && category.description ? category.description : "Forum discussion",
+    pageRobots: "noindex, follow"
 }) %>
 
 <%- include("../../modules/navigationBar.ejs") %>
@@ -50,6 +51,7 @@
                 <% if (discussion.createdBy && posts.length) { %>
                   · <span data-relative-time="<%= new Date(discussion.createdAt).toISOString() %>" data-relative-format="datetime"></span>
                 <% } %>
+                · <i class="fa-regular fa-eye" aria-hidden="true"></i> <%= (discussion.viewCount || 0).toLocaleString() %> <%= (discussion.viewCount === 1) ? 'view' : 'views' %>
               </div>
             </div>
             <div class="d-flex flex-wrap gap-2">
@@ -88,6 +90,36 @@
         </div>
       </div>
 
+      <% if (discussion.status && discussion.status !== 'published') { %>
+        <div class="alert <%= discussion.status === 'scheduled' ? 'alert-info' : 'alert-warning' %> d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <div>
+            <% if (discussion.status === 'scheduled') { %>
+              <i class="fa-regular fa-clock me-1"></i>
+              <strong>Scheduled.</strong> This thread is not public yet. It will publish automatically
+              <% if (discussion.publishAt) { %>
+                at <span data-relative-time="<%= new Date(discussion.publishAt).toISOString() %>" data-relative-format="datetime"></span>.
+              <% } else { %>at its scheduled time.<% } %>
+            <% } else { %>
+              <i class="fa-regular fa-pen-to-square me-1"></i>
+              <strong>Draft.</strong> Only you and moderators can see this thread until it is published.
+            <% } %>
+          </div>
+          <% if (typeof canPublishDiscussion !== 'undefined' && canPublishDiscussion) { %>
+            <form action="/forums/discussion/<%= discussion.discussionId %>/publish" method="post" class="m-0">
+              <button type="submit" class="btn btn-sm btn-success"><i class="fa-solid fa-paper-plane me-1"></i>Publish now</button>
+            </form>
+          <% } %>
+        </div>
+      <% } %>
+
+      <% if (typeof discordPostUrl !== 'undefined' && discordPostUrl) { %>
+        <div class="forums-discord-bridge mb-3">
+          <i class="fa-brands fa-discord" aria-hidden="true"></i>
+          This discussion is also a post in our Discord. Replies and reactions sync both ways.
+          <a href="<%= discordPostUrl %>" target="_blank" rel="noopener">Open in Discord</a>
+        </div>
+      <% } %>
+
       <div class="forums-thread">
         <% posts.forEach(function(post) { %>
           <% const isAuthor = currentUserId && post.user && currentUserId === post.user.userId; %>
@@ -110,6 +142,9 @@
                       </div>
                       <div class="forums-post-date">
                         Posted <span data-relative-time="<%= new Date(post.createdAt).toISOString() %>"></span>
+                        <% if (post.source === 'discord') { %>
+                          · <span class="text-muted" title="Posted from Discord"><i class="fa-brands fa-discord" style="color:#5865f2;"></i> via Discord</span>
+                        <% } %>
                         <% if (post.updatedAt && new Date(post.updatedAt).getTime() !== new Date(post.createdAt).getTime()) { %>
                           · <span class="edited-indicator" data-edited-time="<%= new Date(post.updatedAt).toISOString() %>">edited</span>
                         <% } %>
@@ -132,6 +167,12 @@
                   <%- post.content %>
                 </div>
 
+                <%- include("./partials/reactions.ejs", {
+                  post: post,
+                  canReact: typeof canReact !== 'undefined' && canReact,
+                  reactionPalette: typeof reactionPalette !== 'undefined' ? reactionPalette : []
+                }) %>
+
                 <div class="forums-post-actions" aria-label="Post actions">
                   <div class="forums-post-actions-primary">
                       <% if (canReply && post.user) { %>
@@ -146,6 +187,11 @@
                       <% } %>
                   </div>
                   <div class="forums-post-actions-secondary">
+                      <button type="button" class="forums-post-action forums-permalink-button"
+                              data-permalink="<%= discussionBasePath %>#post-<%= post.postId %>"
+                              title="Copy a link to this post">
+                        <i class="fa-solid fa-link"></i> <span class="forums-permalink-label">Link</span>
+                      </button>
                       <% if (canModerate && post.revisions && post.revisions.length) { %>
                         <a class="forums-post-action" href="/forums/post/<%= post.postId %>/revisions"><i class="fa-solid fa-clock-rotate-left"></i> History (<%= post.revisions.length %>)</a>
                       <% } %>
@@ -761,6 +807,44 @@
 
     document.getElementById('forum-reply-target-clear')?.addEventListener('click', clearReplyTarget);
 
+    document.querySelectorAll('.forums-permalink-button').forEach((button) => {
+      const label = button.querySelector('.forums-permalink-label');
+      const defaultLabel = label?.textContent || 'Link';
+      button.addEventListener('click', async () => {
+        let url = button.dataset.permalink || '';
+        try {
+          url = new URL(url, window.location.origin).toString();
+        } catch (error) {
+          console.warn('Unable to resolve permalink', error);
+        }
+
+        const showCopied = () => {
+          if (label) label.textContent = 'Copied!';
+          setTimeout(() => { if (label) label.textContent = defaultLabel; }, 1500);
+        };
+
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
+          } else {
+            const temp = document.createElement('textarea');
+            temp.value = url;
+            temp.setAttribute('readonly', '');
+            temp.style.position = 'absolute';
+            temp.style.left = '-9999px';
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+          }
+          showCopied();
+        } catch (error) {
+          console.error('Failed to copy permalink', error);
+          window.prompt('Copy this link:', url);
+        }
+      });
+    });
+
     document.querySelectorAll('form[method="post"]:not([data-async])').forEach(form => {
       form.addEventListener('submit', () => {
         const btn = form.querySelector('button[type="submit"]');
@@ -805,6 +889,73 @@
     if (!trigger) return;
     document.getElementById('pollImageModalImg').src = trigger.dataset.imgSrc || '';
     document.getElementById('pollImageModalImg').alt = trigger.dataset.imgAlt || '';
+  });
+})();
+</script>
+
+<script>
+(function () {
+  // Reaction toggling. The server returns the post's updated reactions, which
+  // are re-rendered in place (textContent / attributes only, never innerHTML).
+  function render(container, reactions) {
+    var list = container.querySelector('.forums-reactions-list');
+    var canReact = container.getAttribute('data-can-react') === '1';
+    while (list.firstChild) list.removeChild(list.firstChild);
+    reactions.forEach(function (r) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'forums-reaction' + (r.reacted ? ' is-mine' : '');
+      btn.setAttribute('data-emoji', r.emoji.key);
+      btn.title = (r.users || []).join(', ');
+      if (!canReact) btn.disabled = true;
+      if (r.emoji.type === 'custom') {
+        var img = document.createElement('img');
+        img.src = r.emoji.imageUrl;
+        img.alt = ':' + r.emoji.name + ':';
+        img.className = 'forums-reaction-img';
+        btn.appendChild(img);
+      } else {
+        var span = document.createElement('span');
+        span.className = 'forums-reaction-emoji';
+        span.textContent = r.emoji.key;
+        btn.appendChild(span);
+      }
+      var count = document.createElement('span');
+      count.className = 'forums-reaction-count';
+      count.textContent = String(r.count);
+      btn.appendChild(count);
+      list.appendChild(btn);
+    });
+  }
+
+  function toggle(container, emoji) {
+    var postId = container.getAttribute('data-post-id');
+    container.classList.add('is-busy');
+    fetch('/forums/post/' + encodeURIComponent(postId) + '/react', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ emoji: emoji })
+    })
+      .then(function (res) { return res.json().catch(function () { return { success: false }; }); })
+      .then(function (data) {
+        if (data && data.success) {
+          render(container, data.reactions || []);
+        } else if (data && data.message) {
+          window.alert(data.message);
+        }
+      })
+      .catch(function () { window.alert('Could not save your reaction. Please try again.'); })
+      .finally(function () { container.classList.remove('is-busy'); });
+  }
+
+  document.addEventListener('click', function (event) {
+    var target = event.target.closest('.forums-reactions .forums-reaction[data-emoji], .forums-reactions .forums-reaction-option');
+    if (!target) return;
+    var container = target.closest('.forums-reactions');
+    if (!container || container.getAttribute('data-can-react') !== '1' || container.classList.contains('is-busy')) return;
+    event.preventDefault();
+    toggle(container, target.getAttribute('data-emoji'));
   });
 })();
 </script>

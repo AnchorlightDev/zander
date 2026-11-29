@@ -64,7 +64,7 @@
       <div class="row g-4">
         <% group.packages.forEach(function (item) { %>
         <div class="col-lg-4 col-md-6 col-sm-12">
-          <div class="card h-100 shadow-sm" id="ws-<%= item.slug %>">
+          <div class="card h-100 shadow-sm" id="ws-<%= item.stripePriceId || item.slug %>">
             <% if (item.imageUrl) { %>
               <img src="<%= item.imageUrl %>" alt="<%= item.displayName %>" class="card-img-top" style="height:160px; object-fit:contain; padding:16px;">
             <% } %>
@@ -76,8 +76,36 @@
                 </span>
               </div>
               <% if (item.description) { %>
-                <p class="card-text text-muted flex-grow-1"><%= item.description %></p>
+                <p class="card-text text-muted mb-3"><%= item.description %></p>
               <% } %>
+
+              <%# Perk breakdown, when this product is a rank from the catalog -%>
+              <% if (item.perks && item.perks.length) { %>
+                <div class="mb-3 flex-grow-1">
+                  <% item.perks.forEach(function(group) { %>
+                    <% if (group && typeof group === 'object' && group.group) { %>
+                      <p class="small fw-semibold mb-1 mt-2 text-muted text-uppercase" style="font-size:0.7rem; letter-spacing:0.04em;"><%= group.group %></p>
+                      <ul class="list-unstyled mb-0">
+                        <% (group.perks || []).forEach(function(perk) { %>
+                          <li class="small mb-1">
+                            <i class="fa-solid fa-check text-success me-2"></i><%= perk %>
+                          </li>
+                        <% }) %>
+                      </ul>
+                    <% } else if (typeof group === 'string') { %>
+                      <ul class="list-unstyled mb-0">
+                        <li class="small mb-1">
+                          <i class="fa-solid fa-check text-success me-2"></i><%= group %>
+                        </li>
+                      </ul>
+                    <% } %>
+                  <% }) %>
+                </div>
+              <% } else { %>
+                <%# No perk list: keep a spacer so every card's price sits flush -%>
+                <div class="flex-grow-1"></div>
+              <% } %>
+
               <div class="mt-auto">
                 <p class="fs-5 fw-bold mb-3">
                   <%= item.priceDisplay %>
@@ -85,6 +113,9 @@
                     <small class="text-muted fw-normal fs-6">/ month</small>
                   <% } %>
                 </p>
+                <% if (item.purchaseLimit) { %>
+                  <p class="small text-muted mb-2">Limit <%= item.purchaseLimit %> per account</p>
+                <% } %>
                 <% if (loggedIn) { %>
                   <button
                     type="button"
@@ -95,6 +126,7 @@
                     data-item-name="<%= item.displayName %>"
                     data-item-type="<%= item.purchaseType %>"
                     data-item-action="<%= item.purchaseLabel %>"
+                    data-item-giftable="<%= item.giftable ? '1' : '0' %>"
                   >
                     <%= item.purchaseLabel %>
                   </button>
@@ -108,6 +140,17 @@
         <% }) %>
       </div>
     <% }) %>
+
+    <%# Ranks / webstore FAQ (moved here when /ranks folded into the storefront) -%>
+    <% if (typeof rankFaq !== 'undefined' && rankFaq && rankFaq.length) { %>
+    <div class="mt-5">
+      <h2 class="h4 mb-3">Webstore FAQ</h2>
+      <% rankFaq.forEach(function (item) { %>
+      <h3 class="h6 mb-1"><%= item.q %></h3>
+      <p><%= item.a %></p>
+      <% }) %>
+    </div>
+    <% } %>
 
     <%# Purchase / gift modal (shown only when logged in) -%>
     <% if (loggedIn) { %>
@@ -162,6 +205,16 @@
                 </div>
                 <div id="giftSuggestions" class="list-group mt-1 mb-2"></div>
                 <small class="text-muted">Enter the exact Minecraft username of the player you want to gift.</small>
+                <div class="form-check mt-3">
+                  <input class="form-check-input" type="checkbox" name="giftAnonymous"
+                    id="giftAnonymous" value="1">
+                  <label class="form-check-label" for="giftAnonymous">
+                    Send anonymously
+                  </label>
+                  <div class="form-text">
+                    The recipient and other players won't see your username. Staff can still see who sent it.
+                  </div>
+                </div>
               </div>
             </div>
             <div class="modal-footer">
@@ -182,8 +235,10 @@
           const submitBtn        = document.getElementById("modalSubmitBtn");
           const selfRadio        = document.getElementById("purchaseForSelf");
           const giftRadio        = document.getElementById("purchaseForGift");
+          const giftRadioWrapper = document.getElementById("giftRadioWrapper");
           const giftSection      = document.getElementById("giftSection");
           const recipientInput   = document.getElementById("recipientUsername");
+          const anonymousInput   = document.getElementById("giftAnonymous");
           const giftSuggestions  = document.getElementById("giftSuggestions");
           const subscriptionNote = document.getElementById("subscriptionNotice");
 
@@ -196,6 +251,7 @@
             const name   = btn.dataset.itemName   || "item";
             const type   = btn.dataset.itemType   || "one_time";
             const action = btn.dataset.itemAction || "Continue to Payment";
+            const giftable = (btn.dataset.itemGiftable || "1") !== "0";
 
             itemSlugInput.value       = slug;
             modalLabel.textContent    = `Purchase ${name}`;
@@ -203,10 +259,19 @@
 
             // Reset form state
             selfRadio.checked = true;
+            if (anonymousInput) anonymousInput.checked = false;
             giftSection.classList.add("d-none");
             recipientInput.removeAttribute("required");
             recipientInput.value = "";
             clearSuggestions();
+
+            // Hide the gift option entirely for items that can't be gifted
+            // (the server enforces this too). Force "my account".
+            if (giftRadioWrapper) giftRadioWrapper.classList.toggle("d-none", !giftable);
+            if (!giftable) {
+              selfRadio.checked = true;
+              if (giftRadio) giftRadio.checked = false;
+            }
 
             const isSubscription = type === "subscription";
 
@@ -226,6 +291,7 @@
             } else {
               recipientInput.removeAttribute("required");
               recipientInput.value = "";
+              if (anonymousInput) anonymousInput.checked = false;
               clearSuggestions();
             }
           }

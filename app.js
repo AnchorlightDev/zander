@@ -22,6 +22,7 @@ dotenv.config();
 
 import fastify from "fastify";
 import fastifySession from "@fastify/session";
+import { shouldPromptForWrapped, getConfiguredWrappedPeriod } from "./services/wrapped/wrappedService.js";
 import fastifyCookie from "@fastify/cookie";
 import { FastifyPrismaSessionStore } from "./lib/fastifyPrismaSessionStore.js";
 import {
@@ -31,6 +32,8 @@ import {
   isCrossSiteRequest,
 } from "./lib/securityConfig.js";
 import { checkRateLimit } from "./lib/rateLimiter.mjs";
+import { resolveTrustProxy } from "./lib/trustProxy.mjs";
+import { registerReturnReplyGuard, wrapAsyncHandler } from "./lib/returnReplyGuard.mjs";
 import { serveCustomPage } from "./routes/customPageRoutes.js";
 import { getRegion } from "./lib/region.mjs";
 import {
@@ -87,9 +90,16 @@ import("./cron/punishmentExpiryCron.js");
 import("./cron/watchTwitchCron.js");
 import("./cron/watchYoutubeCron.js");
 import("./cron/unverifiedReminderCron.js");
-// eventAnnouncementCron removed — event announcements now use scheduledDiscordMessages via schedulerCron
+// Sends due Discord event announcements (event_announcements rows left pending
+// with a scheduledFor time); the general scheduler does not handle these.
+import("./cron/eventAnnouncementCron.js");
+import("./cron/resourceReviewCron.js");
 import("./cron/eventTemplateCron.js");
 import("./cron/announcementExpiryCron.js");
+import("./cron/forumScheduledCron.js");
+import("./cron/forumBridgeCron.js");
+import("./cron/forumCategoryNotifyCron.js");
+import("./cron/linkedRoleSyncCron.js");
 import("./cron/webstoreCommandSyncCron.js");
 import("./cron/badgeLuckpermsSyncCron.js");
 import("./cron/rankDiscordRoleSyncCron.js");
@@ -110,6 +120,8 @@ import configApiRoute from "./api/routes/config.js";
 
 // API token authentication
 import verifyToken from "./api/routes/verifyToken.js";
+import { mcpPrincipalHook } from "./lib/mcp/principal.mjs";
+import mcpRoutes from "./routes/mcpRoutes.js";
 import { getGlobalImage } from "./api/common.js";
 import { client } from "./controllers/discordController.js";
 
@@ -149,18 +161,16 @@ const buildApp = async () => {
   // production via [login-debug]: xForwardedProto=https, protocol=http,
   // hadSessionCookie=false.
   //
-  // So on an https deployment we trust the platform proxy outright: req.protocol
-  // then follows X-Forwarded-Proto (→ https, cookie is written) and req.ip
-  // becomes the real client instead of the proxy address (per-IP rate limiting
-  // was already broken — every request looked like it came from the proxy).
-  // Set TRUST_PROXY_HOPS to an exact integer to override this with a fixed hop
-  // count (only if your proxy chain is static and you've verified it yields
-  // protocol=https); otherwise leave it UNSET.
-  const parsedTrustProxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS ?? "", 10);
-  const trustProxy =
-    Number.isInteger(parsedTrustProxyHops) && parsedTrustProxyHops >= 0
-      ? parsedTrustProxyHops
-      : isHttpsDeployment;
+  // That is Fastify 5 failing closed on a numeric trustProxy. `true` fixed the
+  // cookie but trusted every X-Forwarded-For hop, making req.ip the
+  // client-written leftmost entry (every per-IP rate limit was bypassable).
+  // resolveTrustProxy passes a hop-count *function* instead: the socket peer is
+  // trusted (protocol → https) and only the last TRUST_PROXY_HOPS entries are
+  // walked (default 1 on https). See lib/trustProxy.mjs.
+  const { trustProxy, hops: trustProxyHops } = resolveTrustProxy(
+    process.env.TRUST_PROXY_HOPS,
+    isHttpsDeployment
+  );
 
   const app = fastify({
     // Without a logger the error handler's app.log.error() calls are no-ops
@@ -170,12 +180,29 @@ const buildApp = async () => {
     trustProxy,
   });
 
+  // Must run before any route is registered: makes async handlers that call
+  // res.send() without returning it behave as if they returned the reply.
+  // See lib/returnReplyGuard.mjs.
+  registerReturnReplyGuard(app);
+
   // Surface the resolved proxy/scheme at boot so a protocol/cookie mismatch is
   // diagnosable from the logs rather than only as mysterious "login expired".
   app.log.warn(
-    { trustProxy, httpsDeployment: isHttpsDeployment, siteAddress: process.env.siteAddress },
-    "[boot] session cookie security: secure=" + isHttpsDeployment + ", trustProxy=" + trustProxy
+    { trustProxyHops, httpsDeployment: isHttpsDeployment, siteAddress: process.env.siteAddress },
+    "[boot] session cookie security: secure=" + isHttpsDeployment + ", trustProxyHops=" + trustProxyHops
   );
+
+  // One-off diagnostic so the hop count can be checked against the real proxy
+  // chain: req.ip should be the visitor's address, not a proxy's.
+  let loggedProxyChain = false;
+  app.addHook("onRequest", async (req) => {
+    if (loggedProxyChain || !req.headers["x-forwarded-for"]) return;
+    loggedProxyChain = true;
+    app.log.warn(
+      { ip: req.ip, ips: req.ips, protocol: req.protocol, trustProxyHops },
+      "[boot] first proxied request: check ip is the visitor (raise TRUST_PROXY_HOPS if it is a proxy)"
+    );
+  });
 
   if (process.env.SENTRY_DSN) {
     Sentry.setupFastifyErrorHandler(app, {
@@ -192,7 +219,9 @@ const buildApp = async () => {
   }
 
   // When app errors, render the error on a page, do not provide JSON
-  app.setNotFoundHandler(async function (req, res) {
+  // The 404 handler is not a route, so the onRoute guard above does not reach
+  // it; wrap it directly or every 404 logs "Reply was already sent".
+  app.setNotFoundHandler(wrapAsyncHandler(async function (req, res) {
     // Staff-written pages answer only paths no route claimed.
     if (await serveCustomPage(app, req, res, config, features)) return;
 
@@ -213,7 +242,7 @@ const buildApp = async () => {
       app.log.error(viewError);
       res.send("404 Not Found");
     }
-  });
+  }));
 
   // When app errors, render the error on a page, do not provide JSON
   app.setErrorHandler(async function (error, req, res) {
@@ -391,6 +420,9 @@ const buildApp = async () => {
   await app.register((instance, options, next) => {
     // API routes (Token authenticated)
     try {
+      // Ahead of verifyToken: an MCP tool calling a route in-process as the
+      // signed-in staff member (lib/mcp/principal.mjs) gets their session.
+      instance.addHook("preValidation", mcpPrincipalHook);
       instance.addHook("preValidation", verifyToken);
       apiRoutes(instance, client, moment, config, db, features, lang);
     } catch (err) {
@@ -542,6 +574,29 @@ const buildApp = async () => {
     }
   });
 
+  // Wrapped prompt flag. Computed once per session for logged-in users (then
+  // cached on the session), so the home-page modal and the site banner know
+  // whether to show without a DB check on every page load. Holds the period
+  // year when the user should be prompted (they haven't generated their
+  // Wrapped yet this active period), or 0 otherwise. Cleared to 0 by the
+  // /wrapped routes once they open or dismiss it.
+  app.addHook("preHandler", async (req, res) => {
+    if (req.method !== "GET") return;
+    if (!req.session?.user?.userId) return;
+    if (req.session.wrappedPrompt !== undefined) return;
+    if (req.url.startsWith("/api/") || req.url.startsWith("/wrapped") || req.url.includes(".")) return;
+    try {
+      if (await shouldPromptForWrapped(req.session.user)) {
+        const period = await getConfiguredWrappedPeriod();
+        req.session.wrappedPrompt = period.year || 1;
+      } else {
+        req.session.wrappedPrompt = 0;
+      }
+    } catch (_) {
+      req.session.wrappedPrompt = 0;
+    }
+  });
+
   // Compass SSO — our own interaction page (/oidc/interaction/:uid). Registered
   // after the session plugin because it reads req.session.user (the Zander
   // login) to decide who is signing in and whether they are staff.
@@ -560,6 +615,13 @@ const buildApp = async () => {
       return next(err);
     }
     next();
+  });
+
+  // MCP server for Claude (routes/mcpRoutes.js) -- inert unless the `mcp`
+  // module is switched on. Given the root instance so tools can call the API
+  // routes above in-process.
+  await app.register(async (instance) => {
+    mcpRoutes(instance, app, features);
   });
 
   // Warm up the Prisma connection pool before accepting requests so the first

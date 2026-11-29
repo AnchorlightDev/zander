@@ -4,6 +4,7 @@ const require = createRequire(import.meta.url);
 const config = require("../lib/config/config.cjs");
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Colors, EmbedBuilder, WebhookClient } from "discord.js";
 import { sendWebhookMessage } from "../lib/discord/webhooks.mjs";
+import { chunkIntoFields } from "../lib/discord/embedText.mjs";
 
 export class GuildMessageDeleteListener extends Listener {
   constructor(context, options) {
@@ -15,6 +16,9 @@ export class GuildMessageDeleteListener extends Listener {
   }
 
   async run(message) {
+    // Uncached messages arrive as partials (the client enables message
+    // partials for the forum bridge); there is no content to log for them.
+    if (message.partial || !message.author) return;
     // Check if the author of the deleted message is a bot and stop if true.
     if (message.author.bot) return;
 
@@ -30,9 +34,7 @@ export class GuildMessageDeleteListener extends Listener {
       .setDescription(
         `Message deleted from \`${message.author.username}\` in \`#${message.channel.name}\``
       )
-      .addFields(
-        { name: "Deleted Message", value: message.content || "[empty]", inline: false }
-      );
+      .addFields(chunkIntoFields(message.content, "Deleted Message"));
 
     const channelUrl = `https://discord.com/channels/${message.guild.id}/${message.channel.id}`;
     const jumpButton = new ActionRowBuilder().addComponents(

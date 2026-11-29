@@ -30,8 +30,8 @@ Fastify plugins/routes are registered inside `buildApp()` in `app.js`. Route mod
 ### Database: dual interface, one physical DB (+ external DBs)
 
 `controllers/databaseController.js` exposes two ways to hit the primary database:
-- `prisma` — a wrapped `PrismaClient` (write ops get a 30s hard timeout so a lock never hangs a request indefinitely). Prefer this for new code.
-- `db` — a raw `mysql2` pool shim kept for backward compatibility with older callback-style controllers.
+- `prisma` — a wrapped `PrismaClient` (write ops get a 60s deadline so a lock never hangs a request indefinitely; it does not cancel the statement, so the error says the write may still complete). Prefer this for new code.
+- `db` — a raw `mysql2` pool shim kept for backward compatibility with older callback-style controllers. Multi-statement raw-SQL writes that must be atomic go through `withPoolTransaction(fn)`.
 
 Schema changes always go through Prisma migrations (`prisma/migrations/`), but most controllers query with **raw SQL via the mysql2 pool** rather than Prisma Client models — Prisma here is a migration tool, not the primary query layer. Follow whatever pattern the controller you're editing already uses; don't silently convert raw-SQL controllers to Prisma Client calls.
 
@@ -51,7 +51,7 @@ Larger features (Webstore, Events, Finance, Watch/creator content) each follow t
 
 ### Auth / permissions
 
-Permissions are dot-notation LuckPerms nodes (e.g. `zander.web.webstore`), checked via `hasPermission(node, req, res, features)` from `api/common.js` for dashboard routes. Wildcards (`zander.web.*`, `*`) grant broader access — always check for both the specific node and its wildcard ancestors when writing new permission checks; the matching logic lives in `hasPermission` in `api/common.js`. Full permission node reference is in `docs/permissions.md` (kept in sync with `lib/permissions/zanderNodes.mjs` by `tests/unit/zanderNodes.test.mjs`).
+Permissions are dot-notation LuckPerms nodes (e.g. `zander.web.webstore`), checked via `hasPermission(node, req, res, features)` from `api/common.js` for dashboard routes. Wildcards (`zander.web.*`, `*`) grant broader access — always check for both the specific node and its wildcard ancestors when writing new permission checks; the matching logic lives in `hasPermission` in `api/common.js`. The permission registry is `lib/permissions/zanderNodes.mjs` (the source of truth for the ranks checklist); the public reference is the docs site (https://anchorlight.dev/docs/products/zander/permissions) — regenerate its web tables with `node scripts/permissionsTable.mjs`. All product docs live on the docs site (the ald-website repo), not in this repo.
 
 Plugin-to-server ingestion endpoints use **per-client API credentials**, not session auth — see `api/routes/verifyToken.js`. Each caller (a Minecraft server, the uptime monitor, this app's own internal self-calls) has a row in `apiClients` holding a SHA-256 hash of its key plus an explicit scope list; keys look like `zdr_<prefix>_<secret>` and are matched by the non-secret prefix, then verified with `crypto.timingSafeEqual`. Scopes are coarse, one per API surface, with no wildcard — an unmapped path fails closed. Key format and scope resolution live in `lib/apiKeys.js` (no DB import, so it is unit-testable); the database side is `controllers/apiClientController.js`. Manage clients at `/dashboard/apikeys` (`zander.web.apikeys`). This app authenticates its own self-calls with `INTERNAL_API_KEY` via `internalApiHeaders()` in `api/common.js` — never reintroduce a shared `process.env.apiKey`. There is no shared-key fallback: a token that is not a well-formed `zdr_` client key is rejected with 401.
 

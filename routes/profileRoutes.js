@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { canViewUserTickets, getStaffUserTickets } from "../services/userTicketService.js";
 import { MONTHS } from "../lib/birthday.mjs";
 import { groupedTimeZones } from "../lib/timezones.mjs";
 import { getGlobalImage, isLoggedIn, setBannerCookie } from "../api/common.js";
@@ -36,6 +37,7 @@ import {
 } from "../controllers/watchController.js";
 import { checkAndReportNickname } from "../lib/discord/nicknameCheck.mjs";
 import { syncMemberRankRoles, stripAllTrackedRankRoles } from "../lib/discord/rankRoleSync.mjs";
+import { syncLinkedRoleForDiscordId } from "../lib/discord/linkedRoleSync.mjs";
 import { syncBoosterRewardsForDiscordId } from "../controllers/boosterRewardController.js";
 
 export default function profileSiteRoutes(
@@ -182,8 +184,9 @@ export default function profileSiteRoutes(
         //
         let profilePunishmentsApiData = { success: true, data: [] };
         let discordPunishmentsData = [];
-        const isViewingOwnProfile =
-          req.session.user && req.session.user.username === username;
+        const isViewingOwnProfile = Boolean(
+          req.session.user && profileData && req.session.user.userId === profileData.userId
+        );
         if (
           isViewingOwnProfile ||
           (contextPermissions &&
@@ -271,6 +274,8 @@ export default function profileSiteRoutes(
           contextPermissions: contextPermissions,
           platformConnections: profilePlatformConnections,
           profileBadges: profileBadges,
+          canViewUserTickets: canViewUserTickets(req.session.user, contextPermissions),
+          userTickets: await getStaffUserTickets(profileData.userId, req.session.user, contextPermissions),
         }));
         return;
       }
@@ -327,7 +332,8 @@ export default function profileSiteRoutes(
         //
         // Grab user profile data (direct DB query, no HTTP self-call)
         //
-        const profileData = await getUserByUsername(req.session.user.username);
+        // Keyed on the session's userId: usernames are not unique.
+        const profileData = await userData.byUserId(req.session.user.userId);
         if (!profileData) {
           res.header("content-type", "text/html; charset=utf-8").send(
             await app.view("session/notFound", {
@@ -534,9 +540,12 @@ export default function profileSiteRoutes(
         buildDiscordDisplayName(discordUser)
       );
 
+      // Both spellings are read (ticket creation reads discordId).
       req.session.user.discordID = discordUser.id;
+      req.session.user.discordId = discordUser.id;
 
       await syncMemberRankRoles(req.session.user.userId);
+      await syncLinkedRoleForDiscordId(discordUser.id);
 
       // Grant any Discord roles from past webstore purchases that were deferred
       // because this account wasn't linked yet.
@@ -626,11 +635,13 @@ export default function profileSiteRoutes(
     }
 
     try {
-      const discordIdBeingUnlinked = req.session.user.discordID;
+      const discordIdBeingUnlinked = req.session.user.discordID || req.session.user.discordId;
       await unlinkDiscordAccount(req.session.user.userId);
       req.session.user.discordID = null;
+      req.session.user.discordId = null;
       if (discordIdBeingUnlinked) {
         await stripAllTrackedRankRoles(discordIdBeingUnlinked);
+        await syncLinkedRoleForDiscordId(discordIdBeingUnlinked);
         // No longer linked, so no longer eligible for booster reward ranks.
         await syncBoosterRewardsForDiscordId(discordIdBeingUnlinked).catch((boostErr) =>
           console.error("[PROFILE] Booster reward sync after Discord unlink failed:", boostErr.message)

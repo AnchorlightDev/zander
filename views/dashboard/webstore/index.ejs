@@ -34,7 +34,12 @@
           <div class="card shadow-sm h-100">
             <div class="card-body">
               <div class="text-muted small text-uppercase fw-semibold mb-1">Total Revenue</div>
-              <div class="fs-4 fw-bold text-success"><%= formatPrice(totalRevenueCents, 'aud') %></div>
+              <% if (!revenueByCurrency.length) { %>
+                <div class="fs-4 fw-bold text-success"><%= formatPrice(0, 'aud') %></div>
+              <% } %>
+              <% revenueByCurrency.forEach(function (row) { %>
+                <div class="fs-4 fw-bold text-success"><%= formatPrice(row.totalCents, row.currency) %></div>
+              <% }) %>
             </div>
           </div>
         </div>
@@ -103,7 +108,7 @@
                     <td>
                       <span class="fw-semibold"><%= p.recipientMinecraftUsername %></span>
                       <% if (p.isGift) { %>
-                        <br><span class="text-muted small">from <%= p.purchaserMinecraftUsername %></span>
+                        <br><span class="text-muted small">from <%= p.purchaserMinecraftUsername %><% if (p.isAnonymous) { %> <span class="badge bg-light text-dark border" title="Hidden from the recipient and players">Anonymous</span><% } %></span>
                       <% } %>
                     </td>
                     <td><%= formatPrice(p.amountCents, p.currency) %></td>

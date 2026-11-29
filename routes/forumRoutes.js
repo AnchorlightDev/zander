@@ -18,7 +18,13 @@ import {
   moveDiscussion,
   getAllCategoriesForAdmin,
   forumViewerPermissions,
+  incrementDiscussionViews,
+  getUserDraftDiscussions,
+  getScheduledDiscussions,
+  publishDiscussion,
 } from "../controllers/forumController.js";
+import { resolvePublishState } from "../lib/forumPublishing.mjs";
+import { linkifyHtml } from "../lib/htmlSanitize.js";
 import {
   validatePollInput,
   createPoll,
@@ -44,6 +50,15 @@ import { getWebAnnouncement } from "../controllers/announcementController.js";
 import { MessageBuilder, Webhook } from "discord-webhook-node";
 import { sendWebhookMessage } from "../lib/discord/webhooks.mjs";
 import { hasActiveWebBan } from "../controllers/discordPunishmentController.js";
+import {
+  addReaction,
+  getPostEmojiKeys,
+  getReactionSummaries,
+  hasReaction,
+  removeReaction,
+} from "../controllers/forumReactionController.js";
+import { getBridgeByCategoryId } from "../controllers/forumBridgeController.js";
+import { WEB_REACTION_PALETTE, isAllowedWebReaction, parseEmojiKey } from "../lib/forums/reactionEmoji.mjs";
 
 const PERMISSIONS = {
   MODERATE: "zander.forums.moderate",
@@ -52,6 +67,7 @@ const PERMISSIONS = {
   STICKY: "zander.forums.discussion.sticky",
   LOCK: "zander.forums.discussion.lock",
   ARCHIVE: "zander.forums.discussion.archive",
+  SCHEDULE: "zander.forums.schedule",
 };
 
 // Shared with the homepage's latest-posts section (forumViewerPermissions)
@@ -144,6 +160,14 @@ function userCanArchive(req) {
   const permissions = getUserPermissions(req);
   return (
     permissionMatch(permissions, PERMISSIONS.ARCHIVE) ||
+    permissionMatch(permissions, PERMISSIONS.MODERATE)
+  );
+}
+
+function userCanSchedule(req) {
+  const permissions = getUserPermissions(req);
+  return (
+    permissionMatch(permissions, PERMISSIONS.SCHEDULE) ||
     permissionMatch(permissions, PERMISSIONS.MODERATE)
   );
 }
@@ -403,6 +427,53 @@ export default function forumRoutes(
     return;
   });
 
+  app.get("/forums/drafts", async function (req, res) {
+    if (!(await ensureFeature(req, res))) {
+      return;
+    }
+
+    if (!isLoggedIn(req)) {
+      setBannerCookie("warning", "Sign in to see your drafts.", res);
+      return res.redirect("/login");
+    }
+
+    try {
+      const permissions = getUserPermissions(req);
+      const canModerate = userCanModerate(req);
+      const currentUserId = getCurrentUserId(req);
+      const [categoryTree, drafts, allScheduled] = await Promise.all([
+        getCategoriesForUser(permissions),
+        getUserDraftDiscussions(currentUserId),
+        // Moderators also see everyone else's scheduled threads, so they can
+        // check what is queued to go out. Drafts stay private to their author.
+        canModerate ? getScheduledDiscussions().catch(() => []) : Promise.resolve([]),
+      ]);
+      const othersScheduled = allScheduled.filter((d) => d.createdBy !== currentUserId);
+
+      await renderForumsView(
+        app,
+        res,
+        req,
+        "modules/forums/drafts",
+        {
+          pageTitle: `My Drafts`,
+          categories: categoryTree.tree,
+          activeCategory: null,
+          drafts,
+          othersScheduled,
+          canModerate,
+          moment,
+        },
+        config,
+        features
+      );
+    } catch (error) {
+      console.error("[FORUMS] GET /forums/drafts error:", error);
+      if (!res.sent) throw error;
+    }
+    return;
+  });
+
   app.get("/forums/category/:slug", async function (req, res) {
     if (!(await ensureFeature(req, res))) {
       return;
@@ -431,12 +502,24 @@ export default function forumRoutes(
       const page = Number.parseInt(req.query.page, 10) || 1;
       const perPage = 20;
 
-      const { discussions, total } = await getCategoryDiscussions({
-        categoryId: category.categoryId,
-        page,
-        perPage,
-        includeArchived,
-      });
+      const canModerate = userCanModerate(req);
+      const currentUserId = getCurrentUserId(req);
+      const [{ discussions, total }, scheduledDiscussions] = await Promise.all([
+        getCategoryDiscussions({
+          categoryId: category.categoryId,
+          page,
+          perPage,
+          includeArchived,
+        }),
+        // Scheduled threads are not public: moderators see every one queued in
+        // this board, a member sees only their own. Logged-out visitors none.
+        canModerate || currentUserId
+          ? getScheduledDiscussions({
+              categoryId: category.categoryId,
+              createdBy: canModerate ? null : currentUserId,
+            }).catch(() => [])
+          : Promise.resolve([]),
+      ]);
 
       await renderForumsView(
         app,
@@ -449,9 +532,10 @@ export default function forumRoutes(
           activeCategory: category,
           category,
           discussions,
+          scheduledDiscussions,
           pagination: paginate(total, page, perPage),
           moment,
-          canModerate: userCanModerate(req),
+          canModerate,
           canStartDiscussion:
             userCanPostInCategory(category, req) || userCanModerate(req),
         },
@@ -526,6 +610,7 @@ export default function forumRoutes(
           categories: categoryTree.tree,
           activeCategory: category,
           category,
+          canSchedule: userCanSchedule(req),
         },
         config,
         features
@@ -625,12 +710,25 @@ export default function forumRoutes(
       }
     }
 
+    // Draft now, publish now, or schedule for later. Scheduling is gated.
+    const publishState = resolvePublishState({
+      mode: req.body.publishMode,
+      publishAt: req.body.publishAt,
+      canSchedule: userCanSchedule(req),
+    });
+    if (!publishState.ok) {
+      setBannerCookie("danger", publishState.error, res);
+      return res.redirect(`/forums/category/${category.slug}/new`);
+    }
+
     try {
       const discussion = await createDiscussion({
         categoryId: category.categoryId,
         userId,
         title,
         content,
+        status: publishState.status,
+        publishAt: publishState.publishAt,
       });
 
       if (pollEnabled) {
@@ -649,28 +747,34 @@ export default function forumRoutes(
         }
       }
 
-      const baseUrl = getSiteBaseUrl(req);
-      const username = req.session?.user?.username || "Unknown";
-      const uuid = req.session?.user?.uuid;
-      const contentSnippet = stripHtmlAndTruncate(content);
-      sendForumLog(config, {
-        action: "create",
-        title: "New Discussion Created",
-        description: `**${title}**`,
-        url: baseUrl ? `${baseUrl}/forums/discussion/${discussion.discussionId}/${discussion.slug}` : undefined,
-        avatarUrl: uuid ? `https://crafthead.net/helm/${uuid}` : undefined,
-        fields: [
-          ["Author", username],
-          ["Category", category.name],
-          ["Content", contentSnippet || "—", false],
-        ],
-      });
+      // Only announce threads that are actually live. A draft or a scheduled
+      // post is not public yet, so logging it would be noise (and a leak).
+      if (publishState.status === "published") {
+        const baseUrl = getSiteBaseUrl(req);
+        const username = req.session?.user?.username || "Unknown";
+        const uuid = req.session?.user?.uuid;
+        const contentSnippet = stripHtmlAndTruncate(content);
+        sendForumLog(config, {
+          action: "create",
+          title: "New Discussion Created",
+          description: `**${title}**`,
+          url: baseUrl ? `${baseUrl}/forums/discussion/${discussion.discussionId}/${discussion.slug}` : undefined,
+          avatarUrl: uuid ? `https://crafthead.net/helm/${uuid}` : undefined,
+          fields: [
+            ["Author", username],
+            ["Category", category.name],
+            ["Content", contentSnippet || "—", false],
+          ],
+        });
+      }
 
-      setBannerCookie(
-        "success",
-        "Discussion created successfully.",
-        res
-      );
+      const createdMessage =
+        publishState.status === "draft"
+          ? "Draft saved. Only you can see it until you publish it."
+          : publishState.status === "scheduled"
+            ? "Scheduled. It will publish automatically at the time you set."
+            : "Discussion created successfully.";
+      setBannerCookie("success", createdMessage, res);
 
       return res.redirect(
         `/forums/discussion/${discussion.discussionId}/${discussion.slug}`
@@ -722,11 +826,42 @@ export default function forumRoutes(
         return;
       }
 
+      // A draft or scheduled thread is not public: only its author and
+      // moderators can open it (to preview, edit, or publish). To everyone
+      // else it simply does not exist.
+      const isOwnThread = getCurrentUserId(req) === discussion.createdBy;
+      const canModerateThread = userCanModerate(req);
+      if (discussion.status !== "published" && !isOwnThread && !canModerateThread) {
+        await renderForumsView(app, res, req, "session/notFound", { pageTitle: `404 Not Found` }, config, features);
+        return;
+      }
+
       if (req.params.slug && req.params.slug !== discussion.slug) {
         res.redirect(
           `/forums/discussion/${discussion.discussionId}/${discussion.slug}`
         );
         return;
+      }
+
+      // Count this as a view, once per session per discussion, so a refresh or
+      // the author re-reading their own thread does not inflate the number.
+      // Draft/scheduled threads are not public, so previewing one is not a view.
+      // Best-effort: a counter write must never stop the thread from loading.
+      try {
+        const seen = Array.isArray(req.session?.viewedDiscussions)
+          ? req.session.viewedDiscussions
+          : [];
+        if (discussion.status === "published" && !seen.includes(discussion.discussionId)) {
+          await incrementDiscussionViews(discussion.discussionId);
+          discussion.viewCount = (discussion.viewCount || 0) + 1;
+          if (req.session) {
+            // Keep the most recent ids only, so the session row cannot grow
+            // without bound for someone who reads a lot of threads.
+            req.session.viewedDiscussions = [...seen, discussion.discussionId].slice(-250);
+          }
+        }
+      } catch (viewError) {
+        console.error("[FORUMS] Failed to record discussion view", viewError);
       }
 
       const permissions = getUserPermissions(req);
@@ -741,6 +876,7 @@ export default function forumRoutes(
       // postPermission gates starting new discussions only — any signed-in
       // user who can view the category may reply to an existing one.
       const canReply =
+        discussion.status === "published" &&
         !discussion.isLocked &&
         !discussion.isArchived &&
         (isLoggedIn(req) || canModerate);
@@ -749,6 +885,31 @@ export default function forumRoutes(
       const poll = await getPollByDiscussionId(discussionId, viewerUserId).catch((err) => {
         console.error("[FORUMS] Failed to load poll", err);
         return null;
+      });
+
+      // Reactions, and the Discord post this discussion is bridged to (if any).
+      try {
+        const reactionMap = await getReactionSummaries(posts.map((p) => p.postId), viewerUserId);
+        posts.forEach((p) => {
+          p.reactions = reactionMap.get(p.postId) || [];
+        });
+      } catch (reactionError) {
+        console.error("[FORUMS] Failed to load reactions", reactionError);
+        posts.forEach((p) => {
+          p.reactions = [];
+        });
+      }
+      let discordPostUrl = null;
+      if (features.discord?.forumBridge && discussion.discordThreadId) {
+        const bridge = await getBridgeByCategoryId(discussion.categoryId).catch(() => null);
+        if (bridge) discordPostUrl = `https://discord.com/channels/${bridge.guildId}/${discussion.discordThreadId}`;
+      }
+      const canReact =
+        isLoggedIn(req) && discussion.status === "published" && !discussion.isArchived;
+
+      // Posts saved before auto-linking existed still hold bare URLs.
+      posts.forEach((p) => {
+        if (typeof p.content === "string") p.content = linkifyHtml(p.content);
       });
 
       await renderForumsView(
@@ -773,6 +934,10 @@ export default function forumRoutes(
           currentUserId: viewerUserId,
           canDeleteAnyPost: userCanDeleteAnyPost(req),
           moveCategories: allCategories.flat,
+          canPublishDiscussion: isOwnThread || canModerateThread,
+          canReact,
+          reactionPalette: WEB_REACTION_PALETTE,
+          discordPostUrl,
         },
         config,
         features
@@ -810,6 +975,13 @@ export default function forumRoutes(
     if (!userCanViewCategory(category, req)) {
       setBannerCookie("danger", "You cannot reply to this discussion.", res);
       return res.redirect("/forums");
+    }
+
+    if (discussion.status !== "published") {
+      setBannerCookie("warning", "This discussion is not published yet.", res);
+      return res.redirect(
+        `/forums/discussion/${discussion.discussionId}/${discussion.slug}`
+      );
     }
 
     if (discussion.isLocked && !userCanModerate(req)) {
@@ -909,6 +1081,57 @@ export default function forumRoutes(
   };
 
   app.post("/forums/discussion/:discussionId/reply", discussionReplyHandler);
+
+  // Toggle a reaction on a post (JSON). Website reactions sync to Discord when
+  // the discussion is bridged.
+  app.post("/forums/post/:postId/react", async function (req, res) {
+    if (!features.forums) return res.status(404).send({ success: false, message: "Forums are disabled." });
+
+    const userId = getCurrentUserId(req);
+    if (!userId) return res.status(401).send({ success: false, message: "Sign in to react." });
+    if (await hasActiveWebBan(userId)) {
+      return res.status(403).send({ success: false, message: "You can't react while banned." });
+    }
+
+    const postId = Number.parseInt(req.params.postId, 10);
+    const post = postId ? await getPostById(postId) : null;
+    if (!post) return res.status(404).send({ success: false, message: "Post not found." });
+
+    const result = await getDiscussionWithCategory(post.discussionId);
+    if (!result || !userCanViewCategory(result.category, req)) {
+      return res.status(404).send({ success: false, message: "Post not found." });
+    }
+    if (result.discussion.status !== "published" || result.discussion.isArchived) {
+      return res.status(403).send({ success: false, message: "This discussion can't be reacted to." });
+    }
+
+    const parsed = parseEmojiKey(String(req.body?.emoji || ""));
+    if (!parsed) return res.status(400).send({ success: false, message: "Unknown emoji." });
+
+    try {
+      const existingKeys = await getPostEmojiKeys(postId);
+      if (await hasReaction(postId, userId, parsed.key)) {
+        const removed = await removeReaction(postId, userId, parsed.key, { onlySource: "web" });
+        if (!removed) {
+          return res.status(409).send({
+            success: false,
+            message: "You added this reaction in Discord. Remove it there.",
+          });
+        }
+      } else {
+        if (!isAllowedWebReaction(parsed.key, existingKeys)) {
+          return res.status(400).send({ success: false, message: "That emoji isn't available here." });
+        }
+        await addReaction(postId, userId, parsed.key);
+      }
+
+      const summaries = await getReactionSummaries([postId], userId);
+      return res.send({ success: true, reactions: summaries.get(postId) || [] });
+    } catch (error) {
+      console.error("[FORUMS] Failed to toggle reaction", error);
+      return res.status(500).send({ success: false, message: "Couldn't save your reaction." });
+    }
+  });
   app.post(
     "/forums/discussion/:discussionId/:slug/reply",
     discussionReplyHandler
@@ -1583,6 +1806,65 @@ export default function forumRoutes(
         message: "An unexpected error occurred while submitting your report.",
       });
     }
+  });
+
+  app.post("/forums/discussion/:discussionId/publish", async function (req, res) {
+    if (!(await ensureFeature(req, res))) {
+      return;
+    }
+
+    if (await hasActiveWebBan(getCurrentUserId(req))) {
+      setBannerCookie("danger", "You are currently banned and cannot publish discussions.", res);
+      return res.redirect("/forums");
+    }
+
+    const discussionId = Number.parseInt(req.params.discussionId, 10);
+    const result = await getDiscussionWithCategory(discussionId);
+
+    if (!result) {
+      setBannerCookie("danger", "Discussion not found.", res);
+      return res.redirect("/forums");
+    }
+
+    const { discussion, category } = result;
+    const isAuthor = getCurrentUserId(req) === discussion.createdBy;
+
+    if (!isAuthor && !userCanModerate(req)) {
+      setBannerCookie("danger", "You do not have permission to publish this discussion.", res);
+      return res.redirect("/forums");
+    }
+
+    if (discussion.status === "published") {
+      setBannerCookie("info", "This discussion is already published.", res);
+      return res.redirect(`/forums/discussion/${discussion.discussionId}/${discussion.slug}`);
+    }
+
+    try {
+      await publishDiscussion(discussionId);
+
+      // Now that it is live, announce it like any freshly posted discussion.
+      const baseUrl = getSiteBaseUrl(req);
+      const username = req.session?.user?.username || "Unknown";
+      const uuid = req.session?.user?.uuid;
+      sendForumLog(config, {
+        action: "create",
+        title: "New Discussion Created",
+        description: `**${discussion.title}**`,
+        url: baseUrl ? `${baseUrl}/forums/discussion/${discussion.discussionId}/${discussion.slug}` : undefined,
+        avatarUrl: uuid ? `https://crafthead.net/helm/${uuid}` : undefined,
+        fields: [
+          ["Author", username],
+          ["Category", category?.name || "Unknown"],
+        ],
+      });
+
+      setBannerCookie("success", "Your discussion is now live.", res);
+    } catch (error) {
+      console.error("[FORUMS] Failed to publish discussion", error);
+      setBannerCookie("danger", "We were unable to publish the discussion.", res);
+    }
+
+    return res.redirect(`/forums/discussion/${discussion.discussionId}/${discussion.slug}`);
   });
 
   app.post(

@@ -34,6 +34,7 @@ import {
 
 const require = createRequire(import.meta.url);
 const config = require("../lib/config/config.cjs");
+const features = require("../lib/config/features.cjs");
 
 const PUNISHMENT_TYPES = {
   warn: "WARN",
@@ -371,11 +372,16 @@ export async function sendPunishmentWebhook({
   }
 }
 
+// Longer than this should be a permanent ban/mute. It also keeps the expiry a
+// valid Date: an unbounded value overflows to Invalid Date after the Discord
+// action has already been applied.
+export const MAX_TEMP_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
+
 /**
  * Parse a duration string like "1h", "7d", "30m", "2w" into milliseconds.
- * Returns null if invalid.
+ * Returns null if invalid, zero, or longer than MAX_TEMP_DURATION_MS.
  */
-function parseDuration(input) {
+export function parseDuration(input) {
   if (!input) return null;
   const match = String(input).trim().match(/^(\d+)\s*(m|h|d|w)$/i);
   if (!match) return null;
@@ -390,7 +396,54 @@ function parseDuration(input) {
     w: 7 * 24 * 60 * 60 * 1000,
   };
 
-  return value * multipliers[unit];
+  const durationMs = value * multipliers[unit];
+  if (!Number.isFinite(durationMs) || durationMs <= 0 || durationMs > MAX_TEMP_DURATION_MS) {
+    return null;
+  }
+  return durationMs;
+}
+
+/**
+ * Insert the punishment row. The Discord action has usually already been
+ * applied by now, so a failure must be reported to the actor rather than
+ * escaping to the generic error handler (which leaves the reply on "thinking").
+ * Returns the new id, or null after replying with an error.
+ */
+async function recordPunishment(interaction, data) {
+  try {
+    return await createPunishment(data);
+  } catch (error) {
+    console.error("Failed to record punishment:", error);
+    await interaction
+      .editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setTitle("Punishment Not Recorded")
+            .setDescription(
+              `The action was applied in Discord, but saving the punishment record failed. Record it manually or reverse it (for example with \`/punish unban\` or \`/punish unmute\`).`
+            )
+            .setColor(Colors.Red),
+        ],
+      })
+      .catch(() => {});
+    return null;
+  }
+}
+
+/**
+ * A permanent ban/mute replaces any running temporary one of the same kind;
+ * otherwise the temp row's expiry would unban/unmute the user.
+ */
+async function supersedeTemporary(targetDiscordUserId, tempType) {
+  try {
+    const rows = await getActivePunishments(targetDiscordUserId, tempType);
+    for (const row of rows) {
+      await liftPunishment(row.id);
+    }
+  } catch (error) {
+    // The expiry cron also skips lifting while a permanent row is active.
+    console.warn("Failed to supersede temporary punishments:", error.message);
+  }
 }
 
 /**
@@ -399,6 +452,26 @@ function parseDuration(input) {
 export function getTargetTag(user) {
   if (!user) return null;
   return user.globalName || user.username || user.tag || `${user.id}`;
+}
+
+/**
+ * When Dashboard → Settings → "Require punishment DM to succeed" is on, a
+ * punishment whose DM could not be delivered is not applied. The DM is always
+ * sent before the action, so stopping here leaves nothing half-done.
+ * Returns an error embed to show the actor, or null to carry on.
+ */
+function requiredDmFailedEmbed(dmStatus) {
+  if (!config.discord?.punishments?.requireDmSuccess || dmStatus === "SENT") return null;
+  const why = dmStatus === "FAILED_CLOSED_DMS"
+    ? "they have DMs from this server turned off"
+    : "Discord returned an error";
+  return new EmbedBuilder()
+    .setTitle("Punishment Not Applied")
+    .setDescription(
+      `The user could not be sent a DM about this punishment (${why}), and this server requires the DM to succeed. ` +
+      "Nothing was applied. Turn off **Require punishment DM to succeed** in the dashboard settings to punish without a DM."
+    )
+    .setColor(Colors.Red);
 }
 
 /**
@@ -689,6 +762,18 @@ export class PunishCommand extends Command {
       return;
     }
 
+    // Dashboard → Modules → "Punishment commands"
+    if (!features.discord?.punishments) {
+      return interaction.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setTitle("Feature Disabled")
+            .setDescription("Punishment commands have been disabled by your System Administrator.")
+            .setColor(Colors.Red),
+        ],
+      });
+    }
+
     // Permission check: actor must have a linked account
     const userGetter = new UserGetter();
     const linkedAccount = await userGetter.byDiscordId(interaction.user.id);
@@ -765,8 +850,10 @@ export class PunishCommand extends Command {
       guildName: interaction.guild.name,
       expiresAt: null,
     });
+    const dmBlock = requiredDmFailedEmbed(dmStatus);
+    if (dmBlock) return interaction.editReply({ embeds: [dmBlock] });
 
-    const punishmentId = await createPunishment({
+    const punishmentId = await recordPunishment(interaction, {
       type: "WARN",
       targetDiscordUserId: targetUser.id,
       targetDiscordTag: getTargetTag(targetUser),
@@ -778,6 +865,7 @@ export class PunishCommand extends Command {
       context: this.buildContext(interaction, evidence),
       dmStatus,
     });
+    if (punishmentId === null) return;
 
     if (!silent) {
       await sendLogEmbed(interaction.client, {
@@ -842,6 +930,8 @@ export class PunishCommand extends Command {
       guildName: interaction.guild.name,
       expiresAt: null,
     });
+    const dmBlock = requiredDmFailedEmbed(dmStatus);
+    if (dmBlock) return interaction.editReply({ embeds: [dmBlock] });
 
     try {
       await targetMember.kick(`[Punish] ${reason}`);
@@ -852,7 +942,7 @@ export class PunishCommand extends Command {
       });
     }
 
-    const punishmentId = await createPunishment({
+    const punishmentId = await recordPunishment(interaction, {
       type: "DISCORD_KICK",
       targetDiscordUserId: targetUser.id,
       targetDiscordTag: getTargetTag(targetUser),
@@ -864,6 +954,7 @@ export class PunishCommand extends Command {
       context: this.buildContext(interaction, evidence),
       dmStatus,
     });
+    if (punishmentId === null) return;
 
     if (!silent) {
       await sendLogEmbed(interaction.client, {
@@ -912,7 +1003,7 @@ export class PunishCommand extends Command {
     const durationMs = parseDuration(durationStr);
     if (!durationMs) {
       return interaction.editReply({
-        content: "Invalid duration. Use formats like `30m`, `1h`, `7d`, `2w`.",
+        content: "Invalid duration. Use formats like `30m`, `1h`, `7d`, `2w` (at most 365 days; use `/punish ban` for longer).",
       });
     }
 
@@ -932,6 +1023,8 @@ export class PunishCommand extends Command {
       guildName: interaction.guild.name,
       expiresAt,
     });
+    const dmBlock = requiredDmFailedEmbed(dmStatus);
+    if (dmBlock) return interaction.editReply({ embeds: [dmBlock] });
 
     try {
       await interaction.guild.members.ban(targetUser.id, {
@@ -945,7 +1038,7 @@ export class PunishCommand extends Command {
       });
     }
 
-    const punishmentId = await createPunishment({
+    const punishmentId = await recordPunishment(interaction, {
       type: "TEMP_BAN",
       targetDiscordUserId: targetUser.id,
       targetDiscordTag: getTargetTag(targetUser),
@@ -957,6 +1050,7 @@ export class PunishCommand extends Command {
       context: this.buildContext(interaction, evidence),
       dmStatus,
     });
+    if (punishmentId === null) return;
 
     if (!silent) {
       await sendLogEmbed(interaction.client, {
@@ -1018,6 +1112,8 @@ export class PunishCommand extends Command {
       guildName: interaction.guild.name,
       expiresAt: null,
     });
+    const dmBlock = requiredDmFailedEmbed(dmStatus);
+    if (dmBlock) return interaction.editReply({ embeds: [dmBlock] });
 
     try {
       await interaction.guild.members.ban(targetUser.id, {
@@ -1031,7 +1127,7 @@ export class PunishCommand extends Command {
       });
     }
 
-    const punishmentId = await createPunishment({
+    const punishmentId = await recordPunishment(interaction, {
       type: "PERM_BAN",
       targetDiscordUserId: targetUser.id,
       targetDiscordTag: getTargetTag(targetUser),
@@ -1043,6 +1139,8 @@ export class PunishCommand extends Command {
       context: this.buildContext(interaction, evidence),
       dmStatus,
     });
+    if (punishmentId === null) return;
+    await supersedeTemporary(targetUser.id, "TEMP_BAN");
 
     if (!silent) {
       await sendLogEmbed(interaction.client, {
@@ -1091,7 +1189,7 @@ export class PunishCommand extends Command {
     const durationMs = parseDuration(durationStr);
     if (!durationMs) {
       return interaction.editReply({
-        content: "Invalid duration. Use formats like `30m`, `1h`, `7d`, `2w`.",
+        content: "Invalid duration. Use formats like `30m`, `1h`, `7d`, `2w` (at most 365 days; use `/punish mute` for longer).",
       });
     }
 
@@ -1124,6 +1222,8 @@ export class PunishCommand extends Command {
       guildName: interaction.guild.name,
       expiresAt,
     });
+    const dmBlock = requiredDmFailedEmbed(dmStatus);
+    if (dmBlock) return interaction.editReply({ embeds: [dmBlock] });
 
     try {
       await targetMember.roles.add(MUTED_ROLE_ID, `[Punish] ${reason}`);
@@ -1134,7 +1234,7 @@ export class PunishCommand extends Command {
       });
     }
 
-    const punishmentId = await createPunishment({
+    const punishmentId = await recordPunishment(interaction, {
       type: "TEMP_MUTE",
       targetDiscordUserId: targetUser.id,
       targetDiscordTag: getTargetTag(targetUser),
@@ -1146,6 +1246,7 @@ export class PunishCommand extends Command {
       context: this.buildContext(interaction, evidence),
       dmStatus,
     });
+    if (punishmentId === null) return;
 
     if (!silent) {
       await sendLogEmbed(interaction.client, {
@@ -1220,6 +1321,8 @@ export class PunishCommand extends Command {
       guildName: interaction.guild.name,
       expiresAt: null,
     });
+    const dmBlock = requiredDmFailedEmbed(dmStatus);
+    if (dmBlock) return interaction.editReply({ embeds: [dmBlock] });
 
     try {
       await targetMember.roles.add(MUTED_ROLE_ID, `[Punish] ${reason}`);
@@ -1230,7 +1333,7 @@ export class PunishCommand extends Command {
       });
     }
 
-    const punishmentId = await createPunishment({
+    const punishmentId = await recordPunishment(interaction, {
       type: "PERM_MUTE",
       targetDiscordUserId: targetUser.id,
       targetDiscordTag: getTargetTag(targetUser),
@@ -1242,6 +1345,8 @@ export class PunishCommand extends Command {
       context: this.buildContext(interaction, evidence),
       dmStatus,
     });
+    if (punishmentId === null) return;
+    await supersedeTemporary(targetUser.id, "TEMP_MUTE");
 
     if (!silent) {
       await sendLogEmbed(interaction.client, {
@@ -1286,7 +1391,7 @@ export class PunishCommand extends Command {
     const targetLinked = await new UserGetter().byDiscordId(targetUser.id);
 
     // Find active ban punishments for this user
-    const activeBans = await getActivePunishments(targetUser.id);
+    const activeBans = await getActivePunishments(targetUser.id, null, { includeAppeals: true });
     const banRecords = activeBans.filter(
       (p) => p.type === "TEMP_BAN" || p.type === "PERM_BAN"
     );
@@ -1370,11 +1475,24 @@ export class PunishCommand extends Command {
       try {
         await targetMember.roles.remove(MUTED_ROLE_ID, `[Punish] ${reason}`);
       } catch (error) {
-        console.warn("Failed to remove muted role:", error.message);
+        // 10007 Unknown Member / 10011 Unknown Role: nothing left to remove, so
+        // the records are stale and may be lifted. Any other failure must keep
+        // them ACTIVE, matching handleUnban, or the role stays with no record.
+        if (error?.code !== 10007 && error?.code !== 10011) {
+          console.warn("Failed to remove muted role:", error.message);
+          return interaction.editReply({
+            embeds: [
+              new EmbedBuilder()
+                .setTitle("Unmute Failed")
+                .setDescription("Discord refused to remove the muted role, so the punishment record was left active. Check the bot's permissions and role position, then try again.")
+                .setColor(Colors.Red),
+            ],
+          });
+        }
       }
     }
 
-    const activeMutes = await getActivePunishments(targetUser.id);
+    const activeMutes = await getActivePunishments(targetUser.id, null, { includeAppeals: true });
     const muteRecords = activeMutes.filter(
       (p) => p.type === "TEMP_MUTE" || p.type === "PERM_MUTE"
     );

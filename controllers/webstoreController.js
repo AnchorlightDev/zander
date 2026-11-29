@@ -17,7 +17,10 @@
  *
  * Command templates support the following placeholders:
  *   {{ username }}          — recipient Minecraft username
- *   {{ purchaserUsername }} — purchaser Minecraft username
+ *   {{ purchaserUsername }} — purchaser Minecraft username, or "Anonymous"
+ *                             for an anonymous gift
+ *   {{ purchaserUsernameReal }} — purchaser Minecraft username, always real
+ *                             (use only in staff-facing commands)
  *   {{ purchaseId }}        — internal purchase ID (for auditing)
  *   {{ itemSlug }}          — Stripe price ID / item slug
  *   {{ purchaseType }}      — 'one_time' or 'subscription'
@@ -26,6 +29,19 @@
 
 import db from "./databaseController.js";
 import fetch from "node-fetch";
+import { publicGifterName } from "../lib/webstore/giftPrivacy.mjs";
+import { planStripeCategorySync } from "../lib/webstore/stripeCategorySync.mjs";
+import { ensureCategoriesForStripeKeys } from "./webstoreCategoryController.js";
+import { getAllItemSettings, setStripeCategory } from "./webstoreItemSettingsController.js";
+import { planDeferredRoleRuns } from "../lib/webstore/deferredRoles.mjs";
+import {
+  isPrintifyConfigured,
+  calculateShipping as printifyCalculateShipping,
+  createOrder as printifyCreateOrder,
+  sendToProduction as printifySendToProduction,
+  SHIPPING_METHOD,
+  PrintifyError,
+} from "../lib/printify/client.mjs";
 
 // ---------------------------------------------------------------------------
 // Internal DB helper
@@ -146,6 +162,40 @@ export async function fetchStripeSubscription(subscriptionId) {
 }
 
 /**
+ * GET a Stripe object (e.g. "invoices/in_123"). Throws on failure so a webhook
+ * that needs it is retried rather than silently skipping work.
+ */
+async function fetchStripeObject(path) {
+  const apiKey = process.env.STRIPE_SECRET_KEY;
+  if (!apiKey) throw new Error("STRIPE_SECRET_KEY is not configured");
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STRIPE_FETCH_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(`https://api.stripe.com/v1/${path}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Stripe API error ${response.status}: ${text}`);
+  }
+  return response.json();
+}
+
+export async function fetchStripeInvoice(invoiceId) {
+  return fetchStripeObject(`invoices/${encodeURIComponent(invoiceId)}`);
+}
+
+export async function fetchStripeCharge(chargeId) {
+  return fetchStripeObject(`charges/${encodeURIComponent(chargeId)}`);
+}
+
+/**
  * Create a Stripe Checkout session and return the session object.
  */
 export async function createStripeCheckoutSession({
@@ -154,6 +204,14 @@ export async function createStripeCheckoutSession({
   recipientMinecraftUsername,
   purchaserMinecraftUsername,
   isGift,
+  isAnonymous = false,
+  // Physical (Printify) orders pass a pre-calculated shipping cost. Stripe's
+  // hosted Checkout cannot price shipping from the address the buyer types on
+  // Stripe's page, so we quote it ourselves beforehand and add it here as a
+  // single fixed shipping line in the same currency as the item.
+  shippingCents = null,
+  shippingCurrency = null,
+  shippingLabel = "Shipping",
 }) {
   const apiKey = process.env.STRIPE_SECRET_KEY;
   if (!apiKey) throw new Error("STRIPE_SECRET_KEY is not configured");
@@ -176,6 +234,21 @@ export async function createStripeCheckoutSession({
   body.append("metadata[recipientUsername]", recipientMinecraftUsername);
   body.append("metadata[purchaserUsername]", purchaserMinecraftUsername);
   body.append("metadata[isGift]", isGift ? "true" : "false");
+  body.append("metadata[isAnonymous]", isGift && isAnonymous ? "true" : "false");
+  body.append("metadata[fulfillmentType]", item.fulfillmentType === "printify" ? "printify" : "digital");
+
+  // Physical order: add the pre-quoted shipping as a fixed-amount shipping
+  // option (auto-selected, as it is the only one). Currency must match the
+  // session currency, so callers pass the item's own currency here.
+  if (Number.isInteger(shippingCents) && shippingCents >= 0) {
+    body.append("shipping_options[0][shipping_rate_data][type]", "fixed_amount");
+    body.append("shipping_options[0][shipping_rate_data][fixed_amount][amount]", String(shippingCents));
+    body.append(
+      "shipping_options[0][shipping_rate_data][fixed_amount][currency]",
+      (shippingCurrency || item.currency || "usd").toLowerCase()
+    );
+    body.append("shipping_options[0][shipping_rate_data][display_name]", shippingLabel || "Shipping");
+  }
 
   const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
@@ -293,6 +366,47 @@ export async function getWebstoreItems(preferredCurrency = null) {
         typeof p.product?.metadata?.sortOrder === "string"
           ? Number(p.product.metadata.sortOrder) || 0
           : 0;
+      // Stripe has no native categories; a product opts into one by setting
+      // `metadata.category`. The storefront seeds a local category from this
+      // (see lib/webstore/stripeCategorySync).
+      const stripeCategory =
+        typeof p.product?.metadata?.category === "string" && p.product.metadata.category.trim()
+          ? p.product.metadata.category.trim()
+          : null;
+      // Physical (Printify) fulfilment opts in through product metadata, the
+      // same way categories do. An item is physical only when it is explicitly
+      // flagged AND carries both Printify ids — an incomplete mapping is a
+      // misconfiguration we must not take money for (see isPhysicalItem below).
+      const meta = p.product?.metadata || {};
+      const printifyProductId =
+        typeof meta.printify_product_id === "string" && meta.printify_product_id.trim()
+          ? meta.printify_product_id.trim()
+          : null;
+      const printifyVariantId = Number.parseInt(meta.printify_variant_id, 10);
+      const printifyQty = Number.parseInt(meta.printify_quantity, 10);
+      const isPrintify =
+        String(meta.fulfillment || "").toLowerCase() === "printify" &&
+        printifyProductId &&
+        Number.isInteger(printifyVariantId) &&
+        printifyVariantId > 0;
+      const printify = isPrintify
+        ? {
+            productId: printifyProductId,
+            variantId: printifyVariantId,
+            quantity: Number.isInteger(printifyQty) && printifyQty > 0 ? printifyQty : 1,
+          }
+        : null;
+      // Gifting: on by default, opt out per product with metadata.giftable set
+      // to a falsy word. Physical items are never giftable (they ship to the
+      // address entered at checkout, not to a Minecraft username).
+      const giftableMeta = !["false", "no", "0", "off"].includes(
+        String(meta.giftable ?? "").trim().toLowerCase()
+      );
+      const giftable = giftableMeta && !isPrintify;
+      // Per-account purchase cap: metadata.purchase_limit = N limits how many
+      // times one account can buy this item. Absent / <= 0 means unlimited.
+      const parsedLimit = Number.parseInt(meta.purchase_limit, 10);
+      const purchaseLimit = Number.isInteger(parsedLimit) && parsedLimit > 0 ? parsedLimit : null;
       return {
         slug: p.id,
         stripePriceId: p.id,
@@ -302,7 +416,12 @@ export async function getWebstoreItems(preferredCurrency = null) {
         priceCents: amount,
         currency,
         purchaseType: p.type === "recurring" || p.recurring ? "subscription" : "one_time",
+        fulfillmentType: isPrintify ? "printify" : "digital",
+        printify,
+        giftable,
+        purchaseLimit,
         sortKey,
+        stripeCategory,
       };
     })
     .sort((a, b) => a.sortKey - b.sortKey || a.displayName.localeCompare(b.displayName));
@@ -336,6 +455,39 @@ export async function getWebstoreItems(preferredCurrency = null) {
     grantCommands: grantByPrice[item.stripePriceId] || [],
     revokeCommands: revokeByPrice[item.stripePriceId] || [],
   }));
+}
+
+/**
+ * Seed storefront categories from Stripe product metadata.
+ *
+ * For each product carrying `metadata.category`, make sure a matching local
+ * category exists and point the product at it -- unless an admin has already
+ * categorised it in the dashboard, which always wins. Runs through the existing
+ * webstoreItemSettings.categoryId plumbing, so grouping, counts, the delete
+ * guard and visibility all keep working unchanged.
+ *
+ * Read-mostly: it only writes the handful of products whose category actually
+ * needs to change, so a storefront in a steady state issues no writes. Called
+ * on the way into the storefront and its dashboard; safe to run concurrently
+ * (every write is an idempotent upsert).
+ *
+ * @param {Array<object>} items  from getWebstoreItems()
+ * @returns {Promise<number>} how many products were (re)assigned
+ */
+export async function syncStripeStorefrontCategories(items) {
+  const list = Array.isArray(items) ? items : [];
+  const keyToCategoryId = await ensureCategoriesForStripeKeys(
+    list.map((i) => i.stripeCategory).filter(Boolean)
+  );
+
+  const settings = await getAllItemSettings();
+  const settingsByPrice = new Map(settings.map((s) => [String(s.stripePriceId), s]));
+
+  const changes = planStripeCategorySync(list, settingsByPrice, keyToCategoryId);
+  for (const change of changes) {
+    await setStripeCategory(change.stripePriceId, change.categoryId);
+  }
+  return changes.length;
 }
 
 /** Find a single webstore item by its slug (= Stripe price ID). */
@@ -379,24 +531,46 @@ export async function createPendingPurchase({
   recipientMinecraftUsername,
   stripeSessionId,
   isGift,
+  isAnonymous = false,
+  // Physical orders only: fulfilment type, the shipping-address snapshot taken
+  // at checkout, and the shipping we quoted. Null/undefined for digital items,
+  // which keep the exact pre-Printify behaviour.
+  fulfillmentType = "digital",
+  shippingAddress = null,
+  shippingCents = null,
 }) {
+  const addr = shippingAddress || {};
   const result = await query(
     `INSERT INTO webstorePurchases
-       (userId, itemSlug, itemName, purchaseType,
+       (userId, itemSlug, itemName, purchaseType, fulfillmentType,
         purchaserMinecraftUsername, recipientMinecraftUsername,
-        stripeSessionId, amountCents, currency, isGift)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        stripeSessionId, amountCents, currency, isGift, isAnonymous,
+        shipName, shipEmail, shipPhone, shipAddress1, shipAddress2,
+        shipCity, shipRegion, shipZip, shipCountry, shippingCents)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       userId,
       item.slug,
       item.displayName,
       item.purchaseType,
+      fulfillmentType === "printify" ? "printify" : "digital",
       purchaserMinecraftUsername,
       recipientMinecraftUsername,
       stripeSessionId,
       item.priceCents,
       item.currency,
       isGift ? 1 : 0,
+      isGift && isAnonymous ? 1 : 0,
+      addr.name || null,
+      addr.email || null,
+      addr.phone || null,
+      addr.address1 || null,
+      addr.address2 || null,
+      addr.city || null,
+      addr.region || null,
+      addr.zip || null,
+      addr.country ? String(addr.country).toUpperCase() : null,
+      Number.isInteger(shippingCents) ? shippingCents : null,
     ]
   );
   return result.insertId;
@@ -418,8 +592,37 @@ export async function getPurchaseById(purchaseId) {
   return rows[0] || null;
 }
 
+export async function getPurchaseByPaymentIntentId(paymentIntentId) {
+  if (!paymentIntentId) return null;
+  const rows = await query(
+    "SELECT * FROM webstorePurchases WHERE stripePaymentIntentId = ? LIMIT 1",
+    [paymentIntentId]
+  );
+  return rows[0] || null;
+}
+
+/**
+ * How many times a user has already bought a given item, counting only
+ * completed purchases (paid or fulfilled). Used to enforce a per-account
+ * purchase cap (metadata.purchase_limit). The user is counted as the
+ * purchaser, so gifts they bought count toward their own cap.
+ */
+export async function countUserItemPurchases(userId, itemSlug) {
+  if (!userId || !itemSlug) return 0;
+  const rows = await query(
+    `SELECT COUNT(*) AS total
+       FROM webstorePurchases
+      WHERE userId = ? AND itemSlug = ?
+        AND status IN ('paid', 'fulfilled')`,
+    [userId, itemSlug]
+  );
+  return Number(rows[0]?.total || 0);
+}
+
 /**
  * Update Stripe identifiers on a purchase and transition its status.
+ * amountCents/currency, when given, replace the catalogue price captured at
+ * checkout with what Stripe actually charged (currency_options, discounts, tax).
  */
 export async function updatePurchasePayment({
   purchaseId,
@@ -427,14 +630,35 @@ export async function updatePurchasePayment({
   paymentIntentId,
   subscriptionId,
   customerId,
+  amountCents = null,
+  currency = null,
 }) {
   return query(
     `UPDATE webstorePurchases
      SET status = ?, stripePaymentIntentId = ?,
-         stripeSubscriptionId = ?, stripeCustomerId = ?, updatedAt = NOW()
+         stripeSubscriptionId = ?, stripeCustomerId = ?,
+         amountCents = COALESCE(?, amountCents), currency = COALESCE(?, currency),
+         updatedAt = NOW()
      WHERE purchaseId = ?`,
-    [status, paymentIntentId || null, subscriptionId || null, customerId || null, purchaseId]
+    [
+      status,
+      paymentIntentId || null,
+      subscriptionId || null,
+      customerId || null,
+      Number.isInteger(amountCents) ? amountCents : null,
+      currency || null,
+      purchaseId,
+    ]
   );
+}
+
+/** Number of command runs (any status) already recorded for a purchase and action. */
+export async function countPurchaseCommandRuns(purchaseId, action) {
+  const rows = await query(
+    "SELECT COUNT(*) AS total FROM webstoreCommandRuns WHERE purchaseId = ? AND action = ?",
+    [purchaseId, action]
+  );
+  return Number(rows[0]?.total || 0);
 }
 
 export async function updatePurchaseStatus(purchaseId, status) {
@@ -451,7 +675,7 @@ export async function getPurchaseHistory(userId, limit = 20, offset = 0) {
   return query(
     `SELECT purchaseId, itemName, purchaseType, recipientMinecraftUsername,
             purchaserMinecraftUsername, amountCents, currency, isGift,
-            status, createdAt
+            isAnonymous, status, createdAt
      FROM webstorePurchases
      WHERE userId = ?
      ORDER BY createdAt DESC
@@ -475,12 +699,18 @@ export async function getPurchaseHistoryCount(userId) {
 export async function getReceivedGifts(minecraftUsername, limit = 20, offset = 0) {
   return query(
     `SELECT purchaseId, itemName, purchaseType, purchaserMinecraftUsername,
-            amountCents, currency, status, createdAt
+            isAnonymous, amountCents, currency, status, createdAt
      FROM webstorePurchases
      WHERE recipientMinecraftUsername = ? AND isGift = 1
      ORDER BY createdAt DESC
      LIMIT ? OFFSET ?`,
     [minecraftUsername, limit, offset]
+  ).then((rows) =>
+    // Recipients never see who sent an anonymous gift.
+    rows.map(({ purchaserMinecraftUsername, ...rest }) => ({
+      ...rest,
+      fromUsername: publicGifterName({ purchaserMinecraftUsername, isAnonymous: rest.isAnonymous }),
+    }))
   );
 }
 
@@ -508,23 +738,29 @@ export async function upsertSubscription({
   recipientMinecraftUsername,
   purchaserMinecraftUsername,
   purchaserUserId,
+  isAnonymous = 0,
   status,
   currentPeriodStart,
   currentPeriodEnd,
   cancelAtPeriodEnd,
+  lastStripeEventAt = null,
 }) {
+  // isAnonymous is only written on insert: it is fixed at checkout and a
+  // renewal event must never flip it.
   return query(
     `INSERT INTO webstoreSubscriptions
        (purchaseId, stripeSubscriptionId, stripeCustomerId, stripePriceId,
         recipientMinecraftUsername, purchaserMinecraftUsername, purchaserUserId,
-        status, currentPeriodStart, currentPeriodEnd, cancelAtPeriodEnd)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        isAnonymous, status, currentPeriodStart, currentPeriodEnd, cancelAtPeriodEnd,
+        lastStripeEventAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        status             = VALUES(status),
        currentPeriodStart = VALUES(currentPeriodStart),
        currentPeriodEnd   = VALUES(currentPeriodEnd),
        cancelAtPeriodEnd  = VALUES(cancelAtPeriodEnd),
        stripeCustomerId   = VALUES(stripeCustomerId),
+       lastStripeEventAt  = COALESCE(VALUES(lastStripeEventAt), lastStripeEventAt),
        updatedAt          = NOW()`,
     [
       purchaseId,
@@ -534,10 +770,12 @@ export async function upsertSubscription({
       recipientMinecraftUsername,
       purchaserMinecraftUsername,
       purchaserUserId,
+      Number(isAnonymous) === 1 ? 1 : 0,
       status,
       currentPeriodStart ? new Date(currentPeriodStart * 1000) : null,
       currentPeriodEnd ? new Date(currentPeriodEnd * 1000) : null,
       cancelAtPeriodEnd ? 1 : 0,
+      Number.isInteger(Number(lastStripeEventAt)) && lastStripeEventAt !== null ? Number(lastStripeEventAt) : null,
     ]
   );
 }
@@ -559,6 +797,84 @@ export async function updateSubscriptionStatus(stripeSubscriptionId, status, can
   );
 }
 
+/**
+ * Live subscriptions a user can see on their purchase history: ones they pay
+ * for, plus ones gifted to their Minecraft username.  Only statuses that are
+ * still running (or recoverable) are returned; ended subscriptions are already
+ * visible as rows in the purchase list.
+ *
+ * stripeCustomerId is deliberately not selected -- the view never needs it,
+ * and the billing portal looks it up again server-side with an ownership check.
+ */
+export async function getUserSubscriptions(userId, minecraftUsername = null) {
+  return query(
+    `SELECT s.subscriptionId, s.status, s.recipientMinecraftUsername,
+            s.purchaserMinecraftUsername, s.purchaserUserId, s.isAnonymous,
+            s.currentPeriodEnd, s.cancelAtPeriodEnd, s.createdAt,
+            (s.stripeCustomerId IS NOT NULL) AS hasBillingCustomer,
+            p.itemName, p.amountCents, p.currency
+     FROM webstoreSubscriptions s
+     JOIN webstorePurchases p ON p.purchaseId = s.purchaseId
+     WHERE s.status IN ('active', 'past_due', 'unpaid')
+       AND (s.purchaserUserId = ? OR s.recipientMinecraftUsername = ?)
+     ORDER BY FIELD(s.status, 'past_due', 'unpaid', 'active'), s.currentPeriodEnd ASC`,
+    [userId, minecraftUsername || ""]
+  );
+}
+
+/**
+ * Resolve the Stripe customer behind a subscription, but only if the given
+ * user is the one paying for it.  Recipients of a gift cannot open the
+ * purchaser's billing portal.
+ */
+export async function getBillingCustomerForPurchaser(userId, subscriptionId) {
+  const rows = await query(
+    `SELECT stripeCustomerId FROM webstoreSubscriptions
+     WHERE subscriptionId = ? AND purchaserUserId = ? AND stripeCustomerId IS NOT NULL
+     LIMIT 1`,
+    [subscriptionId, userId]
+  );
+  return rows[0]?.stripeCustomerId || null;
+}
+
+/**
+ * Create a Stripe Billing Portal session so a purchaser can update their card
+ * or cancel.  Requires a portal configuration to be saved in the Stripe
+ * dashboard (Settings > Billing > Customer portal) for the key's mode.
+ */
+export async function createStripeBillingPortalSession(customerId, returnUrl) {
+  const apiKey = process.env.STRIPE_SECRET_KEY;
+  if (!apiKey) throw new Error("STRIPE_SECRET_KEY is not configured");
+
+  const body = new URLSearchParams();
+  body.append("customer", customerId);
+  body.append("return_url", returnUrl);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STRIPE_FETCH_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch("https://api.stripe.com/v1/billing_portal/sessions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Stripe billing portal error ${response.status}: ${text}`);
+  }
+
+  return response.json();
+}
+
 export async function updateSubscriptionPeriod(stripeSubscriptionId, currentPeriodStart, currentPeriodEnd) {
   return query(
     `UPDATE webstoreSubscriptions
@@ -576,19 +892,27 @@ export async function updateSubscriptionPeriod(stripeSubscriptionId, currentPeri
 // Webhook event idempotency
 // ---------------------------------------------------------------------------
 
-/** Returns true if this Stripe event ID has already been processed. */
+/**
+ * A claim with no completedAt older than this is assumed to belong to a
+ * process that died mid-event, and may be taken over by a Stripe retry.
+ */
+const WEBHOOK_CLAIM_STALE_MINUTES = 5;
+
 /**
  * Claim a Stripe event for processing, atomically.
  *
  * hasWebhookEvent() followed by processing is check-then-act: Stripe retries
- * events, and a retry can arrive while the first delivery is still working
- * (the HTTP response is sent before processing begins). Both deliveries would
- * see "not processed" and both would credit the purchase.
+ * events, and a retry can arrive while the first delivery is still working.
+ * Both deliveries would see "not processed" and both would credit the purchase.
  *
  * Inserting first makes the stripeEventId UNIQUE index the arbiter — exactly
  * one caller can win, and the loser is told to stand down before any money
  * moves. Handlers then fill in the detail via recordWebhookEvent(), which
- * upserts onto the claimed row.
+ * upserts onto the claimed row, and completeWebhookEvent() marks it done.
+ *
+ * A claim that was never completed and has gone stale (the process died while
+ * handling it) is taken over with a conditional UPDATE, so the event is not
+ * lost for good.
  *
  * @returns {Promise<boolean>} true if this caller now owns the event
  */
@@ -601,12 +925,46 @@ export async function claimWebhookEvent(stripeEventId, eventType) {
     );
     return true;
   } catch (error) {
-    // Someone else already claimed it.
-    if (error?.code === "ER_DUP_ENTRY" || error?.errno === 1062) {
-      return false;
-    }
-    throw error;
+    if (!(error?.code === "ER_DUP_ENTRY" || error?.errno === 1062)) throw error;
   }
+
+  // Someone else claimed it. Take it over only if that claim is stale.
+  const result = await query(
+    `UPDATE webstoreWebhookEvents
+        SET processedAt = NOW()
+      WHERE stripeEventId = ?
+        AND completedAt IS NULL
+        AND processedAt < NOW() - INTERVAL ${WEBHOOK_CLAIM_STALE_MINUTES} MINUTE`,
+    [stripeEventId]
+  );
+  return Number(result?.affectedRows || 0) === 1;
+}
+
+/** True once a claimed event has been fully processed. */
+export async function isWebhookEventCompleted(stripeEventId) {
+  const rows = await query(
+    "SELECT completedAt FROM webstoreWebhookEvents WHERE stripeEventId = ? LIMIT 1",
+    [stripeEventId]
+  );
+  return Boolean(rows[0]?.completedAt);
+}
+
+export async function completeWebhookEvent(stripeEventId) {
+  return query(
+    "UPDATE webstoreWebhookEvents SET completedAt = NOW() WHERE stripeEventId = ?",
+    [stripeEventId]
+  );
+}
+
+/**
+ * Drop an unfinished claim after processing failed, so Stripe's retry (or a
+ * manual resend from the dashboard) can run the event again.
+ */
+export async function releaseWebhookEvent(stripeEventId) {
+  return query(
+    "DELETE FROM webstoreWebhookEvents WHERE stripeEventId = ? AND completedAt IS NULL",
+    [stripeEventId]
+  );
 }
 
 export async function recordWebhookEvent({ stripeEventId, purchaseId, eventType, payload }) {
@@ -816,16 +1174,40 @@ export async function retryDeferredDiscordRoles({ userId, discordClient, guildId
   if (!user?.discordId || !user?.username) return result;
 
   // Deferred discord_role runs for purchases whose *recipient* is this user.
+  // Ordered, and with the purchase/subscription state, so a grant that was
+  // later revoked (or whose subscription has ended) is not re-applied.
   const runs = await query(
-    `SELECT cr.commandRunId, cr.action, cr.commandTemplate
+    `SELECT cr.commandRunId, cr.purchaseId, cr.action, cr.commandTemplate,
+            p.status AS purchaseStatus, p.purchaseType,
+            (SELECT s.status FROM webstoreSubscriptions s
+              WHERE s.purchaseId = cr.purchaseId
+              ORDER BY s.subscriptionId DESC LIMIT 1) AS subscriptionStatus
        FROM webstoreCommandRuns cr
        JOIN webstorePurchases p ON p.purchaseId = cr.purchaseId
       WHERE cr.status = 'deferred'
         AND cr.resolvedCommand LIKE 'discord_role:%'
-        AND LOWER(p.recipientMinecraftUsername) = LOWER(?)`,
+        AND LOWER(p.recipientMinecraftUsername) = LOWER(?)
+      ORDER BY cr.commandRunId ASC`,
     [user.username]
   );
   if (!runs.length) return result;
+
+  const plan = planDeferredRoleRuns(runs);
+  const toApply = [];
+  for (const { run, decision } of plan) {
+    if (decision === "superseded" || decision === "inactive") {
+      await updateCommandRunStatus(
+        run.commandRunId,
+        "completed",
+        decision === "superseded"
+          ? "Skipped: superseded by a later deferred run for the same role"
+          : "Skipped: purchase no longer entitles the recipient to this role"
+      );
+      continue;
+    }
+    toApply.push(run);
+  }
+  if (!toApply.length) return result;
 
   let member = null;
   try {
@@ -835,7 +1217,7 @@ export async function retryDeferredDiscordRoles({ userId, discordClient, guildId
     member = null;
   }
 
-  for (const run of runs) {
+  for (const run of toApply) {
     result.processed++;
     const roleId = String(run.commandTemplate || "").trim();
     let status = "completed";
@@ -862,6 +1244,144 @@ export async function retryDeferredDiscordRoles({ userId, discordClient, guildId
       `${result.completed} granted, ${result.failed} failed of ${result.processed}`
   );
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// Physical (Printify) fulfilment
+// ---------------------------------------------------------------------------
+
+/** True when an item resolved from the storefront is a physical Printify item. */
+export function isPhysicalItem(item) {
+  return Boolean(item && item.fulfillmentType === "printify" && item.printify?.productId && item.printify?.variantId);
+}
+
+/** Printify line_items array for an item (quantity from its metadata). */
+export function printifyLineItemsFor(item, quantity = null) {
+  return [
+    {
+      product_id: item.printify.productId,
+      variant_id: item.printify.variantId,
+      quantity: Number.isInteger(quantity) && quantity > 0 ? quantity : item.printify.quantity || 1,
+    },
+  ];
+}
+
+/**
+ * Live shipping quote for a physical item to a destination address.
+ * Returns the STANDARD cost in cents, or null when the destination has no
+ * standard rate (not shippable) — the caller then refuses checkout.
+ *
+ * @throws PrintifyError on transport/API failure (caller treats as "try again")
+ */
+export async function quotePhysicalShipping(item, address) {
+  const costs = await printifyCalculateShipping(printifyLineItemsFor(item), address);
+  const standard = costs?.standard;
+  return Number.isInteger(standard) ? standard : null;
+}
+
+/**
+ * Persist the Printify order reference and status on a purchase, and optionally
+ * transition its status (e.g. to "fulfilled").
+ */
+export async function updatePurchasePrintify({ purchaseId, printifyOrderId, printifyStatus, status = null }) {
+  return query(
+    `UPDATE webstorePurchases
+       SET printifyOrderId = COALESCE(?, printifyOrderId),
+           printifyStatus  = COALESCE(?, printifyStatus),
+           status          = COALESCE(?, status),
+           updatedAt       = NOW()
+     WHERE purchaseId = ?`,
+    [printifyOrderId || null, printifyStatus || null, status || null, purchaseId]
+  );
+}
+
+/**
+ * Fulfil a paid physical purchase by creating the Printify order from the
+ * address snapshot captured at checkout and (optionally) sending it to
+ * production.
+ *
+ * Idempotency: external_id is "zander-<purchaseId>". If the purchase already
+ * has a printifyOrderId this is a no-op; if Printify returns a 409 conflict on
+ * the external_id (a prior attempt created it) we treat that as success. Any
+ * other failure throws so the webhook leaves the purchase in "paid" for a
+ * retry rather than marking it fulfilled.
+ *
+ * @param {object} purchase a paid webstorePurchases row (with ship* columns)
+ * @param {object} item     the resolved storefront item (carries printify ids)
+ */
+export async function fulfillPhysicalPurchase(purchase, item, { autoSendToProduction = true } = {}) {
+  if (purchase.printifyOrderId) {
+    console.log(`[webstore] purchase ${purchase.purchaseId} already has Printify order ${purchase.printifyOrderId} — skipping`);
+    return { orderId: purchase.printifyOrderId, skipped: true };
+  }
+  if (!isPrintifyConfigured()) {
+    throw new Error("Printify is not configured (PRINTIFY_API_TOKEN missing) — cannot fulfil physical order");
+  }
+  if (!isPhysicalItem(item)) {
+    throw new Error(`Purchase ${purchase.purchaseId} is physical but item ${purchase.itemSlug} has no Printify mapping`);
+  }
+
+  const address = {
+    firstName: (purchase.shipName || "").split(" ")[0] || purchase.shipName || "",
+    lastName: (purchase.shipName || "").split(" ").slice(1).join(" ") || "",
+    email: purchase.shipEmail || "",
+    phone: purchase.shipPhone || "",
+    country: purchase.shipCountry || "",
+    region: purchase.shipRegion || "",
+    address1: purchase.shipAddress1 || "",
+    address2: purchase.shipAddress2 || "",
+    city: purchase.shipCity || "",
+    zip: purchase.shipZip || "",
+  };
+
+  const externalId = `zander-${purchase.purchaseId}`;
+  let order;
+  try {
+    order = await printifyCreateOrder({
+      externalId,
+      label: `CFC Webstore #${purchase.purchaseId}`,
+      lineItems: printifyLineItemsFor(item),
+      address,
+      shippingMethod: SHIPPING_METHOD.STANDARD,
+      sendShippingNotification: true,
+    });
+  } catch (err) {
+    if (err instanceof PrintifyError && err.status === 409) {
+      // Already created on a prior attempt; the conflict body does not carry
+      // the order id, so leave fulfilment to the next webhook/replay which
+      // will find printifyOrderId once a successful create records it. Record
+      // what we know and treat as handled.
+      console.warn(`[webstore] Printify 409 conflict for ${externalId} — order already exists`);
+      await updatePurchasePrintify({ purchaseId: purchase.purchaseId, printifyStatus: "duplicate" });
+      return { orderId: null, conflict: true };
+    }
+    throw err;
+  }
+
+  const orderId = order?.id ? String(order.id) : null;
+  await updatePurchasePrintify({ purchaseId: purchase.purchaseId, printifyOrderId: orderId, printifyStatus: "created" });
+
+  // Auto send to production unless staff have switched it to hold-for-review.
+  const autoSend = autoSendToProduction !== false;
+  if (orderId && autoSend) {
+    try {
+      await printifySendToProduction(orderId);
+      await updatePurchasePrintify({ purchaseId: purchase.purchaseId, printifyStatus: "in_production", status: "fulfilled" });
+    } catch (err) {
+      // The order exists and is charged-on-submit; production submission failed
+      // but the order is safe in Printify. Leave the purchase "paid" so it is
+      // flagged for a manual send, and surface the error.
+      console.error(`[webstore] Printify send_to_production failed for order ${orderId}:`, err.message);
+      await updatePurchasePrintify({ purchaseId: purchase.purchaseId, printifyStatus: "on_hold_send_failed" });
+      throw err;
+    }
+  } else if (orderId) {
+    // Held for manual review by configuration.
+    await updatePurchasePrintify({ purchaseId: purchase.purchaseId, printifyStatus: "on_hold", status: "fulfilled" });
+  }
+
+  console.log(`[webstore] Printify order ${orderId} created for purchase ${purchase.purchaseId} (autoSend=${autoSend})`);
+  return { orderId, autoSend };
 }
 
 // ---------------------------------------------------------------------------
@@ -924,7 +1444,8 @@ export async function fulfillSubscriptionRenewal(subscription, grantCommands, di
 
   const metadata = {
     username: subscription.recipientMinecraftUsername,
-    purchaserUsername: subscription.purchaserMinecraftUsername,
+    purchaserUsername: publicGifterName(subscription),
+    purchaserUsernameReal: subscription.purchaserMinecraftUsername,
     purchaseId: subscription.purchaseId,
     itemSlug: subscription.stripePriceId,
     purchaseType: "subscription",
@@ -966,7 +1487,8 @@ export async function revokeSubscription(subscription, revokeCommands, discord =
 
   const metadata = {
     username: subscription.recipientMinecraftUsername,
-    purchaserUsername: subscription.purchaserMinecraftUsername,
+    purchaserUsername: publicGifterName(subscription),
+    purchaserUsernameReal: subscription.purchaserMinecraftUsername,
     purchaseId: subscription.purchaseId,
     itemSlug: subscription.stripePriceId,
     purchaseType: "subscription",
@@ -996,10 +1518,43 @@ export async function revokeSubscription(subscription, revokeCommands, discord =
   }
 }
 
+/**
+ * Run revoke commands for a one-time purchase that was refunded or lost to a
+ * chargeback.
+ *
+ * @param {object} purchase
+ * @param {Array<{commandTemplate,commandType}>} revokeCommands
+ * @param {{ discordClient, guildId }} [discord]
+ */
+export async function revokePurchase(purchase, revokeCommands, discord = {}) {
+  if (!revokeCommands.length) return;
+
+  const metadata = buildCommandMetadata(purchase);
+  await enqueueCommands({
+    purchaseId: purchase.purchaseId,
+    stripeSubscriptionId: purchase.stripeSubscriptionId || null,
+    action: "revoke",
+    commands: revokeCommands,
+    metadata,
+  });
+  if (discord.discordClient) {
+    await executeDiscordRoleCommands({
+      purchaseId: purchase.purchaseId,
+      stripeSubscriptionId: purchase.stripeSubscriptionId || null,
+      action: "revoke",
+      commands: revokeCommands,
+      recipientMinecraftUsername: purchase.recipientMinecraftUsername,
+      discordClient: discord.discordClient,
+      guildId: discord.guildId,
+    });
+  }
+}
+
 function buildCommandMetadata(purchase) {
   return {
     username: purchase.recipientMinecraftUsername,
-    purchaserUsername: purchase.purchaserMinecraftUsername,
+    purchaserUsername: publicGifterName(purchase),
+    purchaserUsernameReal: purchase.purchaserMinecraftUsername,
     purchaseId: purchase.purchaseId,
     itemSlug: purchase.itemSlug,
     purchaseType: purchase.purchaseType,
@@ -1012,8 +1567,23 @@ function buildCommandMetadata(purchase) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Insert one webstoreTransactions row. A row with a stripeRef is written at
+ * most once (UNIQUE index), so a retried webhook cannot record a payment twice.
+ */
+function insertWebstoreTransaction({ purchaseId, userId, direction, counterparty, amountCents, currency, stripeRef }) {
+  return query(
+    `INSERT INTO webstoreTransactions
+       (purchaseId, userId, direction, counterpartyMinecraftUsername, amountCents, currency, stripeRef)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE transactionId = transactionId`,
+    [purchaseId, userId, direction, counterparty, amountCents, currency, stripeRef || null]
+  );
+}
+
+/**
  * Record an outgoing transaction for the purchaser, plus an incoming
  * transaction for the recipient if they have a registered account (gift case).
+ * `stripeRef` identifies the payment (e.g. "checkout:cs_...", "invoice:in_...").
  */
 export async function createTransactionsForPurchase({
   purchaseId,
@@ -1022,14 +1592,18 @@ export async function createTransactionsForPurchase({
   recipientMinecraftUsername,
   amountCents,
   currency,
+  stripeRef = null,
 }) {
   // Outgoing for the payer
-  await query(
-    `INSERT INTO webstoreTransactions
-       (purchaseId, userId, direction, counterpartyMinecraftUsername, amountCents, currency)
-     VALUES (?, ?, 'outgoing', ?, ?, ?)`,
-    [purchaseId, payerUserId, recipientMinecraftUsername, amountCents, currency]
-  );
+  await insertWebstoreTransaction({
+    purchaseId,
+    userId: payerUserId,
+    direction: "outgoing",
+    counterparty: recipientMinecraftUsername,
+    amountCents,
+    currency,
+    stripeRef,
+  });
 
   // Incoming for the recipient — only if it's a gift to a registered user
   if (payerMinecraftUsername !== recipientMinecraftUsername) {
@@ -1039,29 +1613,73 @@ export async function createTransactionsForPurchase({
     );
     const recipientUserId = rows?.[0]?.userId;
     if (recipientUserId) {
-      await query(
-        `INSERT INTO webstoreTransactions
-           (purchaseId, userId, direction, counterpartyMinecraftUsername, amountCents, currency)
-         VALUES (?, ?, 'incoming', ?, ?, ?)`,
-        [purchaseId, recipientUserId, payerMinecraftUsername, amountCents, currency]
-      );
+      await insertWebstoreTransaction({
+        purchaseId,
+        userId: recipientUserId,
+        direction: "incoming",
+        counterparty: payerMinecraftUsername,
+        amountCents,
+        currency,
+        stripeRef: stripeRef ? `${stripeRef}:incoming` : null,
+      });
     }
   }
 }
 
+/**
+ * Record money given back for a purchase (refund or lost dispute) against the
+ * payer. Revenue totals subtract these rows.
+ */
+export async function createRefundTransaction({ purchase, amountCents, currency, stripeRef }) {
+  return insertWebstoreTransaction({
+    purchaseId: purchase.purchaseId,
+    userId: purchase.userId,
+    direction: "refund",
+    counterparty: purchase.recipientMinecraftUsername,
+    amountCents,
+    currency,
+    stripeRef,
+  });
+}
+
+/** Total already recorded as refunded for one Stripe charge (refund:<chargeId>:... rows). */
+export async function getRecordedRefundCentsForCharge(chargeId) {
+  const rows = await query(
+    `SELECT COALESCE(SUM(amountCents), 0) AS total
+       FROM webstoreTransactions
+      WHERE direction = 'refund' AND stripeRef LIKE ?`,
+    [`refund:${String(chargeId).replace(/[%_\\]/g, "\\$&")}:%`]
+  );
+  return Number(rows[0]?.total || 0);
+}
+
 // ---------------------------------------------------------------------------
-// Monthly totals (for the Give / Support page goal bar)
+// Revenue totals (Finance Centre support figure, dashboard revenue card)
 // ---------------------------------------------------------------------------
 
-export async function getMonthlyPurchaseTotals(startDate, endDate) {
-  const results = await query(
-    `SELECT COALESCE(SUM(amountCents), 0) AS totalCents
-     FROM webstorePurchases
-     WHERE status IN ('paid', 'fulfilled')
-       AND createdAt >= ? AND createdAt < ?`,
-    [startDate, endDate]
+/**
+ * Money taken through the webstore, net of refunds, per currency. Built from
+ * webstoreTransactions (one 'outgoing' row per payment: first purchase and
+ * every renewal), so subscription renewals count and currencies never mix.
+ * Both bounds are optional; endDate is exclusive.
+ *
+ * @returns {Promise<Array<{currency: string, totalCents: number}>>}
+ */
+export async function getWebstoreRevenueByCurrency(startDate = null, endDate = null) {
+  const where = ["direction IN ('outgoing', 'refund')"];
+  const params = [];
+  if (startDate) { where.push("createdAt >= ?"); params.push(startDate); }
+  if (endDate) { where.push("createdAt < ?"); params.push(endDate); }
+  const rows = await query(
+    `SELECT UPPER(currency) AS currency,
+            COALESCE(SUM(CASE WHEN direction = 'refund' THEN -amountCents ELSE amountCents END), 0) AS totalCents
+       FROM webstoreTransactions
+      WHERE ${where.join(" AND ")}
+      GROUP BY UPPER(currency)
+      ORDER BY totalCents DESC`,
+    params
   );
-  return Number(results[0]?.totalCents || 0);
+  return rows.map((r) => ({ currency: r.currency, totalCents: Number(r.totalCents || 0) }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1079,6 +1697,11 @@ export async function getCommandRunsNeedingSync(limit = 100) {
      FROM webstoreCommandRuns cr
      JOIN executorTasks et ON cr.executorTaskId = et.executorTaskId
      WHERE cr.status IN ('queued', 'processing')
+       -- Only rows the cron will act on: a run still waiting on a pending task
+       -- (e.g. its server is offline) is never touched, so including it would let
+       -- 100+ such rows hold the head of the list and starve everything else.
+       AND (et.status IN ('completed', 'failed')
+            OR (et.status = 'processing' AND cr.status <> 'processing'))
      ORDER BY cr.updatedAt ASC
      LIMIT ?`,
     [limit]
@@ -1134,7 +1757,7 @@ export async function getAllPurchases(limit = 20, offset = 0) {
   return query(
     `SELECT purchaseId, userId, itemName, purchaseType,
             purchaserMinecraftUsername, recipientMinecraftUsername,
-            amountCents, currency, isGift, status, createdAt
+            amountCents, currency, isGift, isAnonymous, status, createdAt
      FROM webstorePurchases
      ORDER BY createdAt DESC
      LIMIT ? OFFSET ?`,
@@ -1150,15 +1773,6 @@ export async function getAllPurchasesCount() {
 export async function getActiveSubscriptionsCount() {
   const rows = await query(
     "SELECT COUNT(*) AS total FROM webstoreSubscriptions WHERE status = 'active'"
-  );
-  return Number(rows[0]?.total || 0);
-}
-
-export async function getTotalRevenueCents() {
-  const rows = await query(
-    `SELECT COALESCE(SUM(amountCents), 0) AS total
-     FROM webstorePurchases
-     WHERE status IN ('paid', 'fulfilled')`
   );
   return Number(rows[0]?.total || 0);
 }
