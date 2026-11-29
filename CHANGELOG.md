@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **MCP connector: much wider tool coverage.** New tools so staff can drive more of Zander from Claude, each gated by the same module switch and permission node as the dashboard:
+  - Forums: list categories and discussions, read a discussion, start one, reply, lock/pin/archive, move, delete (`zander.web.forums`).
+  - Members: search and look up members; reveal a login email with `zander.web.users.email` (`zander.web.users`).
+  - Servers: list servers and ranks, see who may join, grant/revoke a player, change rank access (`zander.web.server`, `zander.web.server.access`).
+  - Finance: account balances and transactions, read-only (`zander.web.finance`).
+  - Webstore: products, recent purchases, a member's purchases, read-only (`zander.web.webstore`).
+  - Command bridge: queue a console command or a saved routine, read the queue (`zander.web.bridge`).
+  - Badges: list, see a member's, assign, remove (`zander.web.badges`).
+  - Support: change a ticket's status (`zander.web.tickets`).
+  - Punishments: list web punishments (`zander.web.punishment.view`).
+
 ## 2.3.0
 
 ### Upgrading from 2.2.0
