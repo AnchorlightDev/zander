@@ -1,5 +1,6 @@
 package dev.anchorlight.zander.velocity.events.session;
 
+import dev.anchorlight.zander.velocity.util.ApiLog;
 import com.velocitypowered.api.event.Subscribe;
 import java.time.Duration;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
@@ -43,9 +44,10 @@ public class UserOnSwitch {
                         .setTimeout(Duration.ofSeconds(10))
                         .build();
 
-                switchSessionReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                ApiLog.result("Session switch", username,
+                        switchSessionReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
             } catch (Exception e) {
-                logger.error("Error during Session Switch API request for player {}", username, e);
+                ApiLog.failed("Session switch", username, e);
             }
 
             // Handle Discord Switch API

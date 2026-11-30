@@ -1,5 +1,6 @@
 package dev.anchorlight.zander.velocity.events.session;
 
+import dev.anchorlight.zander.velocity.util.ApiLog;
 import com.velocitypowered.api.event.Subscribe;
 import java.time.Duration;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
@@ -50,9 +51,9 @@ public class UserOnLogin {
                         .build();
 
                 Response createUserRes = createUserReq.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                ZanderVelocityMain.getLogger().info("User creation response (" + createUserRes.getStatusCode() + "): " + createUserRes.getBody());
+                ApiLog.result("User creation", player.getUsername(), createUserRes);
             } catch (Exception e) {
-                ZanderVelocityMain.getLogger().error("User creation failed for " + player.getUsername(), e);
+                ApiLog.failed("User creation", player.getUsername(), e);
             }
 
             //
@@ -73,9 +74,9 @@ public class UserOnLogin {
                         .build();
 
                 Response createSessionRes = createSessionReq.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                ZanderVelocityMain.getLogger().info("Session creation response (" + createSessionRes.getStatusCode() + "): " + createSessionRes.getBody());
+                ApiLog.result("Session creation", player.getUsername(), createSessionRes);
             } catch (Exception e) {
-                ZanderVelocityMain.getLogger().error("Session creation failed for " + player.getUsername(), e);
+                ApiLog.failed("Session creation", player.getUsername(), e);
             }
 
             //

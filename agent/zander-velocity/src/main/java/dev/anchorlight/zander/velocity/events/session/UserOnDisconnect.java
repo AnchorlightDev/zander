@@ -1,5 +1,6 @@
 package dev.anchorlight.zander.velocity.events.session;
 
+import dev.anchorlight.zander.velocity.util.ApiLog;
 import com.velocitypowered.api.event.Subscribe;
 import java.time.Duration;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
@@ -50,9 +51,9 @@ public class UserOnDisconnect {
                         .build();
 
                 Response destroySessionRes = destroySessionReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                ZanderVelocityMain.getLogger().info("Response (" + destroySessionRes.getStatusCode() + "): " + destroySessionRes.getBody());
+                ApiLog.result("Session close", player.getUsername(), destroySessionRes);
             } catch (Exception e) {
-                ZanderVelocityMain.getLogger().error("Error destroying session for " + player.getUsername(), e);
+                ApiLog.failed("Session close", player.getUsername(), e);
             }
 
             //

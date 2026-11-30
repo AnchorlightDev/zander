@@ -86,7 +86,9 @@ public class TipChatter {
                     final Component toSend = message;
                     server.getPlayersConnected().forEach(player -> player.sendMessage(toSend));
                 } catch (Exception e) {
-                    logger.error("Announcement Tip failed for server " + serverName + ", will try again later.", e);
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    logger.warn("Announcement tip for {} failed, will try again next interval: {}", serverName,
+                            cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName());
                 }
             }
         }).repeat(interval, TimeUnit.MINUTES).schedule();
