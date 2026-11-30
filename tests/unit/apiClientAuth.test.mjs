@@ -11,6 +11,9 @@ vi.mock("../../controllers/apiClientController.js", () => ({
   touchLastUsed: (...a) => mockTouchLastUsed(...a),
 }));
 
+// Site settings verifyToken reads at use time (config.apiRateLimit).
+const mockConfig = { apiRateLimit: { perMinute: 1200, enforce: false } };
+
 vi.mock("module", async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -25,6 +28,7 @@ vi.mock("module", async (importOriginal) => {
           },
         };
       }
+      if (specifier.includes("config.cjs")) return mockConfig;
       throw new Error(`unexpected require: ${specifier}`);
     },
   };
@@ -40,6 +44,11 @@ function makeRes() {
   return {
     statusCode: null,
     payload: null,
+    headers: {},
+    header(name, value) {
+      this.headers[name] = value;
+      return this;
+    },
     status(code) {
       this.statusCode = code;
       return this;
@@ -51,11 +60,11 @@ function makeRes() {
   };
 }
 
-function makeReq({ method = "GET", url = "/api/server/get", token, user } = {}) {
+function makeReq({ method = "GET", url = "/api/server/get", token, user, ip = "203.0.113.10" } = {}) {
   return {
     method,
     url,
-    ip: "203.0.113.10",
+    ip,
     headers: token === undefined ? {} : { "x-access-token": token },
     session: user ? { user } : {},
   };
@@ -348,6 +357,101 @@ describe("verifyToken — dashboard session fallback", () => {
       const out = await run(makeReq({ url, user: { permissions: ["*"] } }));
       expect(out.allowed).toBe(false);
       expect(out.status).toBe(401);
+    }
+  });
+});
+
+describe("verifyToken: rate limits", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockConfig.apiRateLimit = { perMinute: 1200, enforce: false };
+  });
+
+  it("refuses an IP after 20 bad keys without touching the database", async () => {
+    const ip = "198.51.100.77";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockGetClientByPrefixCached.mockResolvedValue(null);
+
+    for (let i = 0; i < 20; i++) {
+      expect((await run(makeReq({ ip, token: generateKey().fullKey }))).status).toBe(401);
+    }
+    const lookupsBefore = mockGetClientByPrefixCached.mock.calls.length;
+
+    const out = await run(makeReq({ ip, token: generateKey().fullKey }));
+    expect(out.status).toBe(429);
+    expect(Number(out.res.headers["Retry-After"])).toBeGreaterThan(0);
+    expect(mockGetClientByPrefixCached.mock.calls.length).toBe(lookupsBefore);
+    // Logged once when the limit was reached, not on every refused attempt.
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("[apiRateLimit]")).length).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("counts malformed tokens but not scope denials", async () => {
+    const ip = "198.51.100.78";
+    const key = generateKey();
+    mockGetClientByPrefixCached.mockResolvedValue(client({ scopes: ["vault"], keyHash: key.keyHash }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    // 30 scope denials (403) from a real key never trip the throttle.
+    for (let i = 0; i < 30; i++) {
+      expect((await run(makeReq({ ip, token: key.fullKey, url: "/api/server/get" }))).status).toBe(403);
+    }
+    expect((await run(makeReq({ ip, token: key.fullKey, url: "/api/vault/get" }))).allowed).toBe(true);
+
+    // Malformed tokens do count.
+    for (let i = 0; i < 20; i++) await run(makeReq({ ip, token: "not-a-key" }));
+    expect((await run(makeReq({ ip, token: key.fullKey, url: "/api/vault/get" }))).status).toBe(429);
+    warn.mockRestore();
+  });
+
+  it("observe mode logs an over-limit client once and keeps serving it", async () => {
+    const key = generateKey();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockGetClientByPrefixCached.mockResolvedValue(
+      { ...client({ scopes: ["server"], keyHash: key.keyHash, clientId: 9101 }), keyPrefix: key.keyPrefix, rateLimitPerMinute: 2 }
+    );
+
+    for (let i = 0; i < 5; i++) {
+      expect((await run(makeReq({ token: key.fullKey, ip: "192.0.2.1" }))).allowed).toBe(true);
+    }
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("observe mode")).length).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("enforce mode returns 429 with Retry-After once a client is over its limit", async () => {
+    mockConfig.apiRateLimit = { perMinute: 1200, enforce: true };
+    const key = generateKey();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockGetClientByPrefixCached.mockResolvedValue(
+      { ...client({ scopes: ["server"], keyHash: key.keyHash, clientId: 9102 }), keyPrefix: key.keyPrefix, rateLimitPerMinute: 2 }
+    );
+
+    const first = await run(makeReq({ token: key.fullKey, ip: "192.0.2.2" }));
+    expect(first.allowed).toBe(true);
+    expect(first.res.headers["RateLimit-Remaining"]).toBe("1");
+    await run(makeReq({ token: key.fullKey, ip: "192.0.2.2" }));
+
+    const third = await run(makeReq({ token: key.fullKey, ip: "192.0.2.2" }));
+    expect(third.status).toBe(429);
+    expect(Number(third.res.headers["Retry-After"])).toBeGreaterThan(0);
+    warn.mockRestore();
+  });
+
+  it("never limits this app's own internal client", async () => {
+    mockConfig.apiRateLimit = { perMinute: 1, enforce: true };
+    const key = generateKey();
+    const previous = process.env.INTERNAL_API_KEY;
+    process.env.INTERNAL_API_KEY = key.fullKey;
+    mockGetClientByPrefixCached.mockResolvedValue(
+      { ...client({ scopes: ["server"], keyHash: key.keyHash, clientId: 9103 }), keyPrefix: key.keyPrefix }
+    );
+    try {
+      for (let i = 0; i < 5; i++) {
+        expect((await run(makeReq({ token: key.fullKey, ip: "192.0.2.3" }))).allowed).toBe(true);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.INTERNAL_API_KEY;
+      else process.env.INTERNAL_API_KEY = previous;
     }
   });
 });

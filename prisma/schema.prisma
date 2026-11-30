@@ -1680,6 +1680,8 @@ model apiClients {
   createdAt       DateTime  @default(now())
   createdByUserId Int?
   revokedAt       DateTime?
+  /// Requests per minute across /api/*: null = site default, 0 = unlimited.
+  rateLimitPerMinute Int?
 
   @@index([isRevoked])
 }

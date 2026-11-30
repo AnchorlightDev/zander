@@ -6,9 +6,32 @@ import {
   getClientByPrefixCached,
   touchLastUsed,
 } from "../../controllers/apiClientController.js";
+import {
+  checkClientLimit,
+  failedAuthStatus,
+  recordFailedAuth,
+  resolveClientLimit,
+} from "../../lib/apiRateLimit.mjs";
+import { sendTooManyRequests, setRateLimitHeaders } from "../../lib/rateLimiter.mjs";
 
 const require = createRequire(import.meta.url);
 const lang = require("../../lang.json");
+
+let configModule = null;
+/** config.apiRateLimit, read at use time so a dashboard save applies at once. */
+function apiRateLimitSettings() {
+  try {
+    configModule ??= require("../../lib/config/config.cjs");
+    return configModule?.apiRateLimit || {};
+  } catch {
+    return {};
+  }
+}
+
+/** Key prefix of this app's own self-call client (INTERNAL_API_KEY), never limited. */
+function internalKeyPrefix() {
+  return parseKey(process.env.INTERNAL_API_KEY || "")?.keyPrefix ?? null;
+}
 
 /*
     Endpoints that a logged-in dashboard user may call using their session
@@ -103,6 +126,20 @@ function logDenial(reason, { req, keyPrefix, scope }) {
   );
 }
 
+/**
+ * A 401 for a bad, unknown, revoked or malformed key: counts toward the
+ * per-IP failed-auth limit, and logs once when the IP reaches it.
+ */
+function denyBadKey(req, res, reason, keyPrefix) {
+  const ip = clientIp(req);
+  const failure = recordFailedAuth(ip);
+  if (failure.justThrottled) {
+    console.warn(`[apiRateLimit] ip=${ip} reached the failed API key limit; refusing its API requests for the rest of the minute`);
+  }
+  logDenial(reason, { req, keyPrefix });
+  return deny(res, 401, lang.api.invalidToken);
+}
+
 function deny(res, status, message) {
   // 401 for bad or missing credentials, 403 for scope denial.  The body keeps
   // the { success, message } shape so existing callers still parse it — the
@@ -144,6 +181,14 @@ export default async function verifyToken(req, res) {
     return deny(res, 401, lang.api.noToken);
   }
 
+  // ── Failed-auth throttle (before any database lookup) ───────────────────
+  // An IP that keeps presenting bad keys is refused cheaply, without a lookup
+  // or a log line per attempt (it was logged once when it hit the limit).
+  const failed = failedAuthStatus(clientIp(req));
+  if (failed.throttled) {
+    return sendTooManyRequests(res, failed, "Too many failed API key attempts. Try again later.");
+  }
+
   // ── Per-client key ───────────────────────────────────────────────────────
   const parsed = parseKey(token);
 
@@ -157,18 +202,15 @@ export default async function verifyToken(req, res) {
     }
 
     if (!client) {
-      logDenial("unknown key prefix", { req, keyPrefix: parsed.keyPrefix });
-      return deny(res, 401, lang.api.invalidToken);
+      return denyBadKey(req, res, "unknown key prefix", parsed.keyPrefix);
     }
 
     if (!verifyKeyHash(token, client.keyHash)) {
-      logDenial("key hash mismatch", { req, keyPrefix: parsed.keyPrefix });
-      return deny(res, 401, lang.api.invalidToken);
+      return denyBadKey(req, res, "key hash mismatch", parsed.keyPrefix);
     }
 
     if (client.isRevoked) {
-      logDenial("revoked key", { req, keyPrefix: parsed.keyPrefix });
-      return deny(res, 401, lang.api.invalidToken);
+      return denyBadKey(req, res, "revoked key", parsed.keyPrefix);
     }
 
     const scope = resolveScope(path);
@@ -185,6 +227,21 @@ export default async function verifyToken(req, res) {
       return deny(res, 403, `This API client is not scoped for "${scope}".`);
     }
 
+    // ── Per-client request limit ──────────────────────────────────────────
+    const settings = apiRateLimitSettings();
+    const limit = resolveClientLimit(client, settings, internalKeyPrefix());
+    const verdict = checkClientLimit(client.clientId, limit, settings.enforce === true);
+    if (verdict.action !== "allow" && verdict.firstOver) {
+      console.warn(
+        `[apiRateLimit] client=${client.name} prefix=${parsed.keyPrefix} passed ${verdict.limit} requests/minute` +
+          (verdict.action === "reject" ? "; refusing until the minute resets" : " (observe mode, still served)")
+      );
+    }
+    if (verdict.action === "reject") {
+      return sendTooManyRequests(res, verdict, "This API client is over its request limit. Try again shortly.");
+    }
+    if (verdict.limit !== null) setRateLimitHeaders(res, verdict);
+
     req.apiClient = {
       clientId: client.clientId,
       name: client.name,
@@ -198,6 +255,5 @@ export default async function verifyToken(req, res) {
 
   // Anything that is not a well-formed per-client key is rejected outright.
   // The old app-wide shared key is gone; there is no fallback.
-  logDenial("invalid token", { req });
-  return deny(res, 401, lang.api.invalidToken);
+  return denyBadKey(req, res, "invalid token");
 }

@@ -39,6 +39,15 @@ public class BridgeService {
     // Bukkit async repeating tasks can overlap; skip a tick while a poll is still running.
     private final AtomicBoolean polling = new AtomicBoolean(false);
 
+    // Epoch millis until which polling and reporting are skipped after the web
+    // app answered 429 (this server's API key is over its rate limit).
+    private volatile long pausedUntil = 0L;
+
+    /** Whether a 429 backoff is still running at {@code now}. */
+    static boolean isPaused(long pausedUntil, long now) {
+        return now < pausedUntil;
+    }
+
     // Tasks already run here, so a task handed out again after a lost report
     // is never run twice (see BridgeTaskLedger).
     private final BridgeTaskLedger ledger = new BridgeTaskLedger();
@@ -66,6 +75,10 @@ public class BridgeService {
     }
 
     private void pollAndExecute() {
+        // Rate limited: wait out Retry-After. Claimed tasks and queued reports
+        // are kept and picked up once the pause ends.
+        if (isPaused(pausedUntil, System.currentTimeMillis())) return;
+
         flushReports();
         ledger.prune(System.currentTimeMillis());
 
@@ -147,6 +160,14 @@ public class BridgeService {
                 .build();
 
         HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+
+        if (res.statusCode() == 429) {
+            long wait = RetryAfter.millis(res.headers().firstValue("retry-after").orElse(null));
+            pausedUntil = System.currentTimeMillis() + wait;
+            plugin.getLogger().warning("[Bridge] Over this server's API rate limit; pausing the bridge for "
+                    + (wait / 1000) + "s.");
+            return Collections.emptyList();
+        }
 
         if (res.statusCode() != 200) {
             plugin.getLogger().warning("[Bridge] Poll returned HTTP " + res.statusCode());

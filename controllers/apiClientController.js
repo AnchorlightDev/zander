@@ -24,6 +24,7 @@ import {
   resolveScope,
   verifyKeyHash,
 } from "../lib/apiKeys.js";
+import { parseRateLimitInput } from "../lib/apiRateLimit.mjs";
 
 export { API_SCOPES, generateKey, hashKey, parseKey, resolveScope, verifyKeyHash };
 
@@ -66,6 +67,11 @@ function mapRow(row) {
     createdAt: row.createdAt,
     createdByUserId: row.createdByUserId,
     revokedAt: row.revokedAt,
+    // null = site default (apiRateLimit.perMinute), 0 = unlimited.
+    rateLimitPerMinute:
+      row.rateLimitPerMinute === null || row.rateLimitPerMinute === undefined
+        ? null
+        : Number(row.rateLimitPerMinute),
   };
 }
 
@@ -155,6 +161,23 @@ export async function updateScopes(clientId, scopes) {
   if (existing) invalidateClientCache(existing.keyPrefix);
 
   return validScopes;
+}
+
+/**
+ * Set a client's per-minute limit. `null` (or blank) uses the site default,
+ * 0 means unlimited. Returns the stored value.
+ */
+export async function updateRateLimit(clientId, rawLimit) {
+  const limit = parseRateLimitInput(rawLimit);
+  if (limit === undefined) {
+    throw new Error("Rate limit must be blank (site default), 0 (unlimited) or a whole number up to 100000.");
+  }
+
+  const existing = await getClientById(clientId);
+  await queryDb(`UPDATE apiClients SET rateLimitPerMinute = ? WHERE clientId = ?`, [limit, clientId]);
+  // The auth path reads the limit from the cached row.
+  if (existing) invalidateClientCache(existing.keyPrefix);
+  return limit;
 }
 
 // ---------------------------------------------------------------------------

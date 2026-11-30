@@ -6,6 +6,7 @@
  *   GET  /dashboard/apikeys              — list clients, create form
  *   POST /dashboard/apikeys              — create a client, show its key once
  *   POST /dashboard/apikeys/:id/revoke   — soft-revoke a client
+ *   POST /dashboard/apikeys/:id/ratelimit: set a client's requests per minute
  *
  * The full key exists only in the response to the create POST.  It is never
  * stored in the session, never re-rendered, and never logged.
@@ -17,8 +18,11 @@ import {
   API_SCOPES,
   createClient,
   listClients,
+  parseKey,
   revokeClient,
+  updateRateLimit,
 } from "../../controllers/apiClientController.js";
+import { DEFAULT_PER_MINUTE } from "../../lib/apiRateLimit.mjs";
 
 const PERMISSION_NODE = "zander.web.apikeys";
 
@@ -39,6 +43,10 @@ export default function dashboardApiClientsRoute(app, config, db, features, lang
         features,
         clients,
         apiScopes: API_SCOPES,
+        // This app's own self-call client is always unlimited; mark it so.
+        internalKeyPrefix: parseKey(process.env.INTERNAL_API_KEY || "")?.keyPrefix ?? null,
+        defaultRateLimit: Number(config.apiRateLimit?.perMinute ?? DEFAULT_PER_MINUTE),
+        rateLimitEnforced: config.apiRateLimit?.enforce === true,
         newKey: null,
         error: null,
         globalImage,
@@ -113,5 +121,27 @@ export default function dashboardApiClientsRoute(app, config, db, features, lang
     }
 
     return res.redirect("/dashboard/apikeys");
+  });
+
+  // =========================================================================
+  // POST /dashboard/apikeys/:id/ratelimit: blank = site default, 0 = unlimited
+  // =========================================================================
+  app.post("/dashboard/apikeys/:id/ratelimit", async function (req, res) {
+    if (!(await hasPermission(PERMISSION_NODE, req, res, features))) return;
+
+    const clientId = Number.parseInt(req.params.id, 10);
+    if (!Number.isInteger(clientId)) {
+      return res.redirect("/dashboard/apikeys");
+    }
+
+    try {
+      await updateRateLimit(clientId, req.body?.rateLimitPerMinute);
+      return res.redirect("/dashboard/apikeys");
+    } catch (error) {
+      console.error("[dashboard/apikeys] failed to set rate limit:", error?.message ?? error);
+      return await renderList(req, res, {
+        error: error?.message || "Could not update the rate limit.",
+      });
+    }
   });
 }

@@ -9,6 +9,7 @@ import dev.dejvokep.boostedyaml.route.Route;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Sends network chat-log entries (chat, joins, leaves, switches, command spy
@@ -64,8 +65,38 @@ public final class ChatLogClient {
         return GSON.toJson(body);
     }
 
+    /**
+     * Epoch millis until which sends are skipped after a 429. While paused,
+     * entries are dropped (and not logged one by one) instead of piling more
+     * requests onto a client that is already over its limit.
+     */
+    private static final AtomicLong pausedUntil = new AtomicLong();
+
+    /** Whether sending is paused at {@code now}. */
+    static boolean isPaused(long now) {
+        return now < pausedUntil.get();
+    }
+
+    /**
+     * Start a backoff after a 429. Returns true for the 429 that started this
+     * pause, so it is logged once per backoff window.
+     */
+    static boolean pause(long now, long millis) {
+        long until = now + millis;
+        long previous = pausedUntil.getAndUpdate(current -> Math.max(current, until));
+        return previous <= now;
+    }
+
+    /** Test seam: clears any backoff. */
+    static void resetPause() {
+        pausedUntil.set(0);
+    }
+
     /** @return true when the web app accepted the entry; failures are logged, never thrown. */
     private static boolean send(String json) {
+        if (isPaused(System.currentTimeMillis())) {
+            return false;
+        }
         try {
             String baseUrl = ZanderVelocityMain.getConfig().getString(Route.from("BaseAPIURL"));
             String apiKey = ZanderVelocityMain.getConfig().getString(Route.from("APIKey"));
@@ -80,6 +111,15 @@ public final class ChatLogClient {
             int status = response.getStatusCode();
             if (status >= 200 && status < 300) {
                 return true;
+            }
+            if (status == 429) {
+                long wait = RetryAfter.millis(RetryAfter.header(response.getHeaders(), "Retry-After"));
+                if (pause(System.currentTimeMillis(), wait)) {
+                    ZanderVelocityMain.getLogger().warn(
+                            "Chat log is over this proxy's API rate limit; pausing chat log entries for {}s.",
+                            wait / 1000);
+                }
+                return false;
             }
             ZanderVelocityMain.getLogger().warn("Chat log entry rejected with HTTP {}: {}", status, response.getBody());
         } catch (Exception e) {

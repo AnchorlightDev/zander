@@ -63,6 +63,7 @@
                     <th>Name</th>
                     <th>Prefix</th>
                     <th>Scopes</th>
+                    <th title="Requests per minute across /api/*">Rate limit</th>
                     <th>Last used</th>
                     <th>Created</th>
                     <th class="text-end">Actions</th>
@@ -86,6 +87,26 @@
                         <% c.scopes.forEach(function (s) { %>
                           <span class="badge text-bg-light border me-1"><%= s %></span>
                         <% }) %>
+                      </td>
+                      <td>
+                        <% if (internalKeyPrefix && c.keyPrefix === internalKeyPrefix) { %>
+                          <span class="text-muted small">Unlimited (this app)</span>
+                        <% } else if (c.isRevoked) { %>
+                          <span class="text-muted small">
+                            <%= c.rateLimitPerMinute === null ? "Default" : (c.rateLimitPerMinute === 0 ? "Unlimited" : c.rateLimitPerMinute + "/min") %>
+                          </span>
+                        <% } else { %>
+                          <form method="POST" action="/dashboard/apikeys/<%= c.clientId %>/ratelimit" class="d-flex gap-1 align-items-center">
+                            <input type="text" inputmode="numeric" pattern="[0-9]*" name="rateLimitPerMinute"
+                                   class="form-control form-control-sm" style="width: 6.5rem"
+                                   value="<%= c.rateLimitPerMinute === null ? '' : c.rateLimitPerMinute %>"
+                                   placeholder="<%= defaultRateLimit === 0 ? 'Unlimited' : defaultRateLimit %>"
+                                   aria-label="Requests per minute for <%= c.name %>">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" title="Save limit">
+                              <i class="fa-solid fa-floppy-disk"></i>
+                            </button>
+                          </form>
+                        <% } %>
                       </td>
                       <td>
                         <% if (c.lastUsedAt) { %>
@@ -116,6 +137,14 @@
                   <% }) %>
                 </tbody>
               </table>
+            </div>
+            <div class="p-3 small text-muted">
+              Rate limit is requests per minute across <code>/api/*</code>. Blank uses the site default
+              (<%= defaultRateLimit === 0 ? "unlimited" : defaultRateLimit + "/min" %>, set under Settings, API),
+              0 means unlimited.
+              <% if (!rateLimitEnforced) { %>
+                Limits are in observe mode: over-limit clients are logged, not refused.
+              <% } %>
             </div>
           <% } %>
         </div>
