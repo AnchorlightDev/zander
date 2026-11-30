@@ -55,7 +55,8 @@ async function checkWithMineMonitor(content, config) {
       signal: controller.signal,
     });
     if (!response.ok) {
-      console.error(`[filter] MineMonitor responded ${response.status}; letting content through.`);
+      const detail = (await response.text().catch(() => "")).slice(0, 200).replace(/\s+/g, " ").trim();
+      console.error(`[filter] MineMonitor responded ${response.status}; letting content through.${detail ? ` Body: ${detail}` : ""}`);
       return null;
     }
     const data = await response.json();
