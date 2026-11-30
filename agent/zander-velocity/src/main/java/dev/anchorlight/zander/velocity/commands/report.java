@@ -8,7 +8,10 @@ import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.stonelib.http.Response;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
 import dev.anchorlight.zander.velocity.model.Report;
 
@@ -28,6 +31,32 @@ public class report implements SimpleCommand {
     static final long COOLDOWN_MILLIS = 30_000L;
     private static final long REQUEST_TIMEOUT_SECONDS = 10;
     private static final Map<UUID, Long> lastReportAt = new ConcurrentHashMap<>();
+
+    /** Staff who receive in-game report alerts. */
+    static final String NOTIFY_PERMISSION = "zander.report.notify";
+
+    /**
+     * The alert staff see for a new in-game report. Every value is inserted as
+     * plain text (a reason can contain anything a player types). When the
+     * server is known, clicking the alert runs /server to go there.
+     */
+    static Component staffAlert(String reporter, String reported, String server, String reason) {
+        Component header = Component.text("[Report] ", NamedTextColor.RED, TextDecoration.BOLD)
+                .append(Component.text(reporter, NamedTextColor.GOLD).decoration(TextDecoration.BOLD, false))
+                .append(Component.text(" reported ", NamedTextColor.YELLOW).decoration(TextDecoration.BOLD, false))
+                .append(Component.text(reported, NamedTextColor.GOLD).decoration(TextDecoration.BOLD, false));
+        if (server != null && !server.isBlank()) {
+            header = header
+                    .append(Component.text(" on ", NamedTextColor.YELLOW).decoration(TextDecoration.BOLD, false))
+                    .append(Component.text(server, NamedTextColor.AQUA).decoration(TextDecoration.BOLD, false))
+                    .hoverEvent(HoverEvent.showText(Component.text("Click to go to " + server, NamedTextColor.GRAY)))
+                    .clickEvent(ClickEvent.runCommand("/server " + server));
+        }
+        return header
+                .append(Component.newline())
+                .append(Component.text("Reason: ", NamedTextColor.GRAY).decoration(TextDecoration.BOLD, false))
+                .append(Component.text(reason, NamedTextColor.WHITE).decoration(TextDecoration.BOLD, false));
+    }
 
     static boolean isValidUsername(String name) {
         return name != null && MINECRAFT_USERNAME.matcher(name).matches();
@@ -132,12 +161,14 @@ public class report implements SimpleCommand {
                 if (Boolean.TRUE.equals(success)) {
                     player.sendMessage(Component.text(message).color(NamedTextColor.GREEN));
 
-                    // Send report information to all staff with the permission zander.report.notify
+                    // Alert every online staff member (zander.report.notify), on any server.
+                    String server = player.getCurrentServer()
+                            .map(connection -> connection.getServerInfo().getName())
+                            .orElse(null);
+                    Component alert = staffAlert(player.getUsername(), reportedUsername, server, reason);
                     for (Player onlinePlayer : proxy.getAllPlayers()) {
-                        if (onlinePlayer.hasPermission("zander.report.notify")) {
-                            onlinePlayer.sendMessage(Component.text("Report submitted by " + player.getUsername()
-                                            + " against " + reportedUsername + ": " + reason)
-                                    .color(NamedTextColor.YELLOW));
+                        if (onlinePlayer.hasPermission(NOTIFY_PERMISSION)) {
+                            onlinePlayer.sendMessage(alert);
                         }
                     }
                 } else {
