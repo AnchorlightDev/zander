@@ -315,10 +315,15 @@ public class PortalCommand implements CommandExecutor, TabCompleter {
         }
         String sound = args[1].equalsIgnoreCase("none") ? null : args[1];
         if (sound != null) {
-            if (!PortalSounds.isValid(sound)) {
-                msg(sender, "<red>Unknown sound: " + sound + "</red>");
+            org.bukkit.Sound resolved = PortalSounds.resolve(sound);
+            if (resolved == null) {
+                msg(sender, "<red>Unknown sound: " + MiniMessage.miniMessage().escapeTags(sound) + "</red>");
                 return;
             }
+            // Save the canonical key (minecraft:entity.enderman.teleport), which
+            // always passes the load check and resolves the same way later.
+            String canonical = PortalSounds.canonicalName(resolved);
+            if (canonical != null) sound = canonical;
         }
         Portal existing = found.get();
         portalService.put(new Portal(existing.id(), existing.displayName(), existing.enabled(), existing.region(),

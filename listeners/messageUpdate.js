@@ -4,6 +4,7 @@ const require = createRequire(import.meta.url);
 const config = require("../lib/config/config.cjs");
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, Colors, EmbedBuilder, WebhookClient } from "discord.js";
 import { sendWebhookMessage } from "../lib/discord/webhooks.mjs";
+import { isRealEdit } from "../lib/discord/messageEdits.mjs";
 
 export class GuildMessageUpdateListener extends Listener {
   constructor(context, options) {
@@ -20,9 +21,10 @@ export class GuildMessageUpdateListener extends Listener {
     if (oldMessage.partial || !oldMessage.author) return;
     // Check if the author is a bot and stop if true.
     if (newMessage.author?.bot) return;
-    // Discord also fires messageUpdate when an embed resolves; only a real
-    // content change is an edit worth logging.
-    if ((oldMessage.content || "") === (newMessage.content || "")) return;
+    // Discord also fires messageUpdate when a link preview (embed) resolves,
+    // or a message is pinned or has its embeds suppressed. Only a real edit
+    // sets a new editedTimestamp, so require both that and a content change.
+    if (!isRealEdit(oldMessage, newMessage)) return;
 
     const webhookUrl = config.discord.webhooks.adminLog;
     if (!webhookUrl) return;

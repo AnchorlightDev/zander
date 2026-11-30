@@ -41,6 +41,11 @@ public class UserChatEvent {
     /** Longest the chat filter call may hold a message before it is rejected. */
     private static final long FILTER_TIMEOUT_SECONDS = 4;
 
+    /** Only a 2xx response carries a filter verdict; anything else is an API or key problem. */
+    static boolean isFilterVerdict(int status) {
+        return status >= 200 && status < 300;
+    }
+
     // NOTE: PlayerChatEvent.setResult is deprecated — on 1.19.1+ a denied
     // result kicks the player instead of dropping the message, unless
     // SignedVelocity is present. This plugin declares SignedVelocity as a
@@ -99,6 +104,17 @@ public class UserChatEvent {
             // player's chat (and an event thread) indefinitely. On timeout the
             // catch below rejects the message with the "filter unreachable" note.
             Response phraseRes = phraseReq.executeAsync().get(FILTER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            int status = phraseRes.getStatusCode();
+            // A 401/403 body is also {success:false, message}; without this
+            // check a revoked key or missing filter scope showed every player
+            // the auth error in red as if the filter had caught their message.
+            // Treat any non-2xx as "filter unreachable" instead (catch below).
+            if (!isFilterVerdict(status)) {
+                throw new IllegalStateException("Chat filter returned HTTP " + status
+                        + (status == 401 || status == 403
+                                ? "; check the proxy APIKey and that it has the filter scope (/dashboard/apikeys)"
+                                : ""));
+            }
             String phraseJson = phraseRes.getBody();
 
             Boolean success = JsonPath.parse(phraseJson).read("$.success");

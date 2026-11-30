@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
 import org.bukkit.scheduler.BukkitRunnable;
+import dev.anchorlight.stonelib.http.RetryQueue;
 import dev.anchorlight.zander.addon.ZanderAddonMain;
 
 import java.net.URI;
@@ -15,12 +16,16 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class BridgeService {
 
     private record BridgeTask(int executorTaskId, String command) {}
+
+    /** A result waiting to be sent to the API. */
+    private record PendingReport(int taskId, boolean success, String reason) {}
+
+    private static final int MAX_REPORTS_PER_CYCLE = 100;
 
     private final ZanderAddonMain plugin;
     // Without timeouts a half-open connection blocks send() forever, which
@@ -34,8 +39,16 @@ public class BridgeService {
     // Bukkit async repeating tasks can overlap; skip a tick while a poll is still running.
     private final AtomicBoolean polling = new AtomicBoolean(false);
 
+    // Tasks already run here, so a task handed out again after a lost report
+    // is never run twice (see BridgeTaskLedger).
+    private final BridgeTaskLedger ledger = new BridgeTaskLedger();
+    // Results not yet accepted by the API. Sent from the poll thread at the
+    // start of every cycle, so a failed report is retried instead of lost.
+    private final RetryQueue<PendingReport> reports;
+
     public BridgeService(ZanderAddonMain plugin) {
         this.plugin = plugin;
+        this.reports = new RetryQueue<>(5000, plugin.getLogger());
     }
 
     public void start() {
@@ -53,6 +66,9 @@ public class BridgeService {
     }
 
     private void pollAndExecute() {
+        flushReports();
+        ledger.prune(System.currentTimeMillis());
+
         List<BridgeTask> tasks;
         try {
             tasks = pollTasks();
@@ -61,26 +77,63 @@ public class BridgeService {
             return;
         }
 
-        if (tasks.isEmpty()) return;
+        if (tasks.isEmpty()) {
+            flushReports();
+            return;
+        }
 
+        List<BridgeTask> toRun = new ArrayList<>(tasks.size());
+        for (BridgeTask task : tasks) {
+            var previous = ledger.outcome(task.executorTaskId());
+            if (previous.isPresent()) {
+                // Already ran here; only the report was lost. Re-send it.
+                plugin.getLogger().info("[Bridge] Task " + task.executorTaskId()
+                        + " was already run on this server; re-reporting instead of running it again.");
+                reports.offer(new PendingReport(task.executorTaskId(), previous.get().success(), previous.get().reason()));
+            } else {
+                toRun.add(task);
+            }
+        }
+        if (toRun.isEmpty()) {
+            flushReports();
+            return;
+        }
+
+        if (!plugin.isEnabled()) return; // claimed tasks go back to pending via the web cron
         Bukkit.getScheduler().runTask(plugin, () -> {
-            for (BridgeTask task : tasks) {
+            for (BridgeTask task : toRun) {
+                if (ledger.outcome(task.executorTaskId()).isPresent()) continue;
+                boolean success;
+                String reason = null;
                 String command = task.command().replaceFirst("^/", "");
                 try {
-                    if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command)) {
-                        String reason = "Unknown command or refused by the server";
-                        plugin.getLogger().warning("[Bridge] Task " + task.executorTaskId() + " failed: " + reason);
-                        CompletableFuture.runAsync(() -> reportTask(task.executorTaskId(), false, reason));
-                        continue;
-                    }
-                    CompletableFuture.runAsync(() -> reportTask(task.executorTaskId(), true, null));
+                    success = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
+                    if (!success) reason = "Unknown command or refused by the server";
                 } catch (Exception e) {
-                    String reason = e.getMessage() != null ? e.getMessage() : "Unknown error";
-                    plugin.getLogger().warning("[Bridge] Task " + task.executorTaskId() + " failed: " + reason);
-                    CompletableFuture.runAsync(() -> reportTask(task.executorTaskId(), false, reason));
+                    success = false;
+                    reason = e.getMessage() != null ? e.getMessage() : "Unknown error";
                 }
+                if (!success) {
+                    plugin.getLogger().warning("[Bridge] Task " + task.executorTaskId() + " failed: " + reason);
+                }
+                // Record before reporting: from here on this task is never run again.
+                ledger.record(task.executorTaskId(), success, reason, System.currentTimeMillis());
+                reports.offer(new PendingReport(task.executorTaskId(), success, reason));
             }
         });
+    }
+
+    /** Sends queued results; any the API does not accept are kept for the next cycle. */
+    private void flushReports() {
+        List<PendingReport> batch = reports.drain(MAX_REPORTS_PER_CYCLE);
+        for (int i = 0; i < batch.size(); i++) {
+            PendingReport report = batch.get(i);
+            if (!reportTask(report.taskId(), report.success(), report.reason())) {
+                // API unreachable: keep this and the rest, in order, and stop for now.
+                reports.requeueFront(new ArrayList<>(batch.subList(i, batch.size())));
+                return;
+            }
+        }
     }
 
     private List<BridgeTask> pollTasks() throws Exception {
@@ -112,16 +165,25 @@ public class BridgeService {
 
         List<BridgeTask> tasks = new ArrayList<>(data.size());
         for (var element : data) {
-            JsonObject obj = element.getAsJsonObject();
-            tasks.add(new BridgeTask(
-                    obj.get("executorTaskId").getAsInt(),
-                    obj.get("command").getAsString()
-            ));
+            // One bad row must not abort the batch: every task in it is already claimed.
+            try {
+                JsonObject obj = element.getAsJsonObject();
+                int id = obj.get("executorTaskId").getAsInt();
+                if (!obj.has("command") || obj.get("command").isJsonNull()) {
+                    plugin.getLogger().warning("[Bridge] Task " + id + " has no command; reporting it as failed.");
+                    reports.offer(new PendingReport(id, false, "Task has no command"));
+                    continue;
+                }
+                tasks.add(new BridgeTask(id, obj.get("command").getAsString()));
+            } catch (RuntimeException e) {
+                plugin.getLogger().warning("[Bridge] Skipping malformed task row: " + element);
+            }
         }
         return tasks;
     }
 
-    private void reportTask(int taskId, boolean success, String reason) {
+    /** @return true once the API has accepted the report, or rejected it for good (a 4xx such as 404). */
+    private boolean reportTask(int taskId, boolean success, String reason) {
         String url = apiBase() + "/api/bridge/processor/task/" + taskId + "/report";
 
         JsonObject body = new JsonObject();
@@ -139,12 +201,19 @@ public class BridgeService {
                     .build();
 
             HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-            if (res.statusCode() != 200) {
-                plugin.getLogger().warning("[Bridge] Report for task " + taskId + " returned HTTP " + res.statusCode());
-            }
+            int status = res.statusCode();
+            if (status >= 200 && status < 300) return true;
+            plugin.getLogger().warning("[Bridge] Report for task " + taskId + " returned HTTP " + status);
+            return !shouldRetryReport(status);
         } catch (Exception e) {
-            plugin.getLogger().warning("[Bridge] Report for task " + taskId + " failed: " + e.getMessage());
+            plugin.getLogger().warning("[Bridge] Report for task " + taskId + " failed, will retry: " + e.getMessage());
+            return false;
         }
+    }
+
+    /** 5xx, 408 and 429 may succeed later; any other 4xx never will. */
+    static boolean shouldRetryReport(int status) {
+        return status >= 500 || status == 408 || status == 429;
     }
 
     private String apiBase() {

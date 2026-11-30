@@ -10,9 +10,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 
+import java.time.DateTimeException;
 import java.time.Duration;
-import java.util.Calendar;
-import java.util.Date;
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 public class HubPlayerJoinChristmas implements Listener {
     ZanderHubMain plugin;
@@ -68,14 +69,27 @@ public class HubPlayerJoinChristmas implements Listener {
                 "Isaiah 9:6 // New International Version (NIV)", NamedTextColor.AQUA));
     }
 
+    static final ZoneId DEFAULT_ZONE = ZoneId.of("Australia/Sydney");
+
     public boolean isChristmasOccasion() {
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTime(new Date());
+        // Same time zone as the seasonal snow, so both follow the community's
+        // calendar rather than the host machine's clock.
+        ZoneId zone = zoneFor(plugin.getConfig().getString("seasonal-snow.timezone"));
+        return isChristmasDay(LocalDate.now(zone));
+    }
 
-        int month = calendar.get(Calendar.MONTH);
-        int monthplus = month + 1;
-        int day = calendar.get(Calendar.DAY_OF_MONTH);
+    /** Christmas Eve or Christmas Day. */
+    static boolean isChristmasDay(LocalDate date) {
+        return date.getMonthValue() == 12 && (date.getDayOfMonth() == 24 || date.getDayOfMonth() == 25);
+    }
 
-        return monthplus == 12 && day == 24 || monthplus == 12 && day == 25;
+    /** The configured zone, or Sydney when it is missing, blank or not a real zone. */
+    static ZoneId zoneFor(String id) {
+        if (id == null || id.isBlank()) return DEFAULT_ZONE;
+        try {
+            return ZoneId.of(id.trim());
+        } catch (DateTimeException e) {
+            return DEFAULT_ZONE;
+        }
     }
 }

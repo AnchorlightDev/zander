@@ -146,6 +146,26 @@ class PortalRepositoryTest {
     }
 
     @Test
+    void everySoundShapeSetsoundAcceptsSurvivesSaveAndLoad(@TempDir Path tempDir) {
+        // /zportal setsound saves the namespaced key; older configs hold the
+        // enum style. Either must load again, or the portal vanishes on restart.
+        for (String sound : java.util.List.of("minecraft:block.portal.travel", "ENTITY_ENDERMAN_TELEPORT",
+                "entity_enderman_teleport", "minecraft:block.note_block.pling")) {
+            File file = tempDir.resolve("portals-" + Math.abs(sound.hashCode()) + ".yml").toFile();
+            PortalRepository repository = new PortalRepository(file, LOGGER, world -> true);
+            Portal portal = new Portal("info", "Info", true,
+                    new Cuboid("world", 0, 0, 0, 1, 1, 1),
+                    new ServerPortalDestination("lobby"),
+                    null, 0L, sound, "s", "d");
+            repository.save(java.util.List.of(portal));
+
+            Map<String, Portal> reloaded = repository.load();
+            assertEquals(1, reloaded.size(), sound);
+            assertEquals(sound, reloaded.get("info").sound(), sound);
+        }
+    }
+
+    @Test
     void saveKeepsPortalSkippedBecauseItsWorldWasNotLoaded(@TempDir Path tempDir) throws Exception {
         File file = tempDir.resolve("portals.yml").toFile();
         YamlConfiguration yaml = new YamlConfiguration();

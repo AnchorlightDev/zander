@@ -44,16 +44,18 @@ public class HubProtection implements Listener {
         event.getPlayer().setGameMode(GameMode.ADVENTURE);
     }
 
-    // Cancel Block gravity
-    @EventHandler(priority = EventPriority.HIGH)
-    public void physics(final BlockPhysicsEvent event) {
-        event.setCancelled(false);
-    }
-
-    // Block the weather from changing
+    // Block natural weather changes. Changes made by a plugin (SeasonalSnow's
+    // December rain, or an admin command routed through a plugin) are let
+    // through: on Paper, World.setStorm fires this event and does nothing if
+    // it is cancelled, so cancelling everything stops the seasonal snow.
     @EventHandler
     public void noWeather(final WeatherChangeEvent event) {
+        if (allowWeatherChange(event.getCause())) return;
         event.setCancelled(true);
+    }
+
+    static boolean allowWeatherChange(WeatherChangeEvent.Cause cause) {
+        return cause == WeatherChangeEvent.Cause.PLUGIN || cause == WeatherChangeEvent.Cause.COMMAND;
     }
 
     // Cancel out users from taking damage
