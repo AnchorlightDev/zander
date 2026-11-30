@@ -662,10 +662,23 @@ export async function deleteDiscussion(discussionId, { origin = ORIGIN.WEB } = {
 
 export async function moveDiscussion(discussionId, newCategoryId, { origin = ORIGIN.WEB } = {}) {
   const discussion = await getDiscussionRow(discussionId);
-  await query(
-    `UPDATE forumDiscussions SET categoryId = ?, updatedAt = NOW() WHERE discussionId = ?`,
-    [newCategoryId, discussionId]
-  );
+  // Slugs are unique per category, so a discussion moved next to one with the
+  // same title needs a free slug in the target category (e.g. "-2").
+  const slug =
+    discussion && Number(discussion.categoryId) !== Number(newCategoryId)
+      ? await ensureUniqueDiscussionSlug(newCategoryId, discussion.slug || discussion.title, discussionId)
+      : discussion?.slug;
+  if (slug) {
+    await query(
+      `UPDATE forumDiscussions SET categoryId = ?, slug = ?, updatedAt = NOW() WHERE discussionId = ?`,
+      [newCategoryId, slug, discussionId]
+    );
+  } else {
+    await query(
+      `UPDATE forumDiscussions SET categoryId = ?, updatedAt = NOW() WHERE discussionId = ?`,
+      [newCategoryId, discussionId]
+    );
+  }
   if (discussion?.discordThreadId && Number(discussion.categoryId) !== Number(newCategoryId)) {
     // A Discord post cannot follow the discussion to another channel; the old
     // post is closed by the bridge (CLOSE_MOVED_THREAD, which takes the thread
