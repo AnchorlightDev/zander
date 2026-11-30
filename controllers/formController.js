@@ -463,3 +463,30 @@ export async function countPendingByForm() {
   });
   return new Map(rows.map((r) => [r.formId, r._count.submissionId]));
 }
+
+/** userId -> username for everyone named on these submissions, in one query. */
+async function usernameMap(submissions) {
+  const userIds = [...new Set(submissions.flatMap((s) => [s.userId, s.reviewedBy]).filter(Boolean))];
+  if (!userIds.length) return new Map();
+
+  const users = await prisma.users.findMany({
+    where: { userId: { in: userIds } },
+    select: { userId: true, username: true },
+  });
+  return new Map(users.map((u) => [u.userId, u.username]));
+}
+
+/**
+ * Attach submitterName and reviewerName to submissions without an N+1 lookup
+ * per row. Used by the dashboard and the MCP forms tools.
+ */
+export async function withSubmitterNames(submissions) {
+  const names = await usernameMap(submissions);
+  if (!names.size) return submissions.map((s) => ({ ...s, submitterName: null, reviewerName: null }));
+
+  return submissions.map((s) => ({
+    ...s,
+    submitterName: names.get(s.userId) ?? `User #${s.userId}`,
+    reviewerName: s.reviewedBy ? names.get(s.reviewedBy) ?? `User #${s.reviewedBy}` : null,
+  }));
+}

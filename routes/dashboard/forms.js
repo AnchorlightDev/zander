@@ -12,7 +12,6 @@
 import { hasPermission, isFeatureWebRouteEnabled, setBannerCookie } from "../../api/common.js";
 import { getWebAnnouncement } from "../../controllers/announcementController.js";
 import { getSupportCategories } from "../../controllers/supportTicketController.js";
-import { prisma } from "../../controllers/databaseController.js";
 import {
   countPendingByForm,
   createForm,
@@ -24,13 +23,10 @@ import {
   listForms,
   listSubmissions,
   replaceFields,
-  reviewSubmission,
   updateForm,
+  withSubmitterNames,
 } from "../../controllers/formController.js";
-import {
-  notifySubmissionReviewed,
-  postReviewToThread,
-} from "../../services/formDiscordService.js";
+import { applySubmissionReview, FormReviewError } from "../../services/formReviewService.js";
 import { formatDiscordIds } from "../../lib/discordIds.mjs";
 import { csvFilename, toCsv } from "../../lib/csv.mjs";
 import { buildSubmissionExport } from "../../lib/formExport.mjs";
@@ -38,7 +34,6 @@ import {
   getDefaultFormRequirements,
   setDefaultFormRequirements,
 } from "../../controllers/siteSettingsController.js";
-import { postReviewToTicket } from "../../services/formTicketService.js";
 import {
   REQUIREMENT_DEFS,
   WINDOW_DEFS,
@@ -92,30 +87,6 @@ function parseRequirementsPayload(body = {}) {
     out[key] = Number(raw);
   }
   return out;
-}
-
-/** userId -> username for everyone named on these submissions, in one query. */
-async function usernameMap(submissions) {
-  const userIds = [...new Set(submissions.flatMap((s) => [s.userId, s.reviewedBy]).filter(Boolean))];
-  if (!userIds.length) return new Map();
-
-  const users = await prisma.users.findMany({
-    where: { userId: { in: userIds } },
-    select: { userId: true, username: true },
-  });
-  return new Map(users.map((u) => [u.userId, u.username]));
-}
-
-/** Attach usernames to submissions without an N+1 lookup per row. */
-async function withSubmitterNames(submissions) {
-  const names = await usernameMap(submissions);
-  if (!names.size) return submissions.map((s) => ({ ...s, submitterName: null, reviewerName: null }));
-
-  return submissions.map((s) => ({
-    ...s,
-    submitterName: names.get(s.userId) ?? `User #${s.userId}`,
-    reviewerName: s.reviewedBy ? names.get(s.reviewedBy) ?? `User #${s.reviewedBy}` : null,
-  }));
 }
 
 export default function dashboardFormsRoute(app, config, db, features, lang) {
@@ -467,60 +438,25 @@ export default function dashboardFormsRoute(app, config, db, features, lang) {
     }
 
     try {
-      // The decision UI is hidden for forms with approvals off, but a hidden
-      // control is not a check -- posting here directly would otherwise DM the
-      // applicant and post an approval into their ticket.
-      const existing = await getSubmission(submissionId);
-      if (!existing) {
-        setBannerCookie("danger", "Submission not found.", res);
-        return res.redirect("/dashboard/forms/submissions");
-      }
-      if (existing.form?.requiresReview === false) {
-        setBannerCookie("danger", "This form does not use approvals.", res);
-        return res.redirect(`/dashboard/forms/submissions/view?submissionId=${submissionId}`);
-      }
-
-      await reviewSubmission({
+      await applySubmissionReview({
         submissionId,
         status,
         reviewNotes: body.reviewNotes,
-        reviewedBy: req.session?.user?.userId ?? null,
+        reviewer: {
+          userId: req.session?.user?.userId ?? null,
+          username: req.session?.user?.username ?? null,
+        },
       });
-
-      // Best-effort: the review is already saved, so a Discord failure here
-      // must not surface as a failed review.
-      const submission = await getSubmission(submissionId);
-      if (submission?.form?.discordChannelId) {
-        await notifySubmissionReviewed({
-          form: submission.form,
-          submissionId: submission.submissionId,
-          status,
-          reviewer: req.session?.user?.username ?? null,
-        });
-      }
-
-      // And into the submission's own forum thread, so it does not stop at
-      // "here is the application" and never say what happened to it.
-      if (submission?.discordThreadId) {
-        await postReviewToThread({
-          submission,
-          status,
-          reviewer: req.session?.user?.username ?? null,
-        });
-      }
-
-      // Tell the submitter directly, in the ticket opened for them. Internal
-      // review notes are deliberately not forwarded -- only the decision.
-      if (submission?.ticketId) {
-        await postReviewToTicket({
-          submission,
-          status,
-          reviewer: req.session?.user?.username ?? null,
-        });
-      }
-
       setBannerCookie("success", `Submission #${submissionId} marked as ${status}.`, res);
     } catch (error) {
+      if (error instanceof FormReviewError) {
+        setBannerCookie("danger", error.message, res);
+        return res.redirect(
+          error.code === "not_found"
+            ? "/dashboard/forms/submissions"
+            : `/dashboard/forms/submissions/view?submissionId=${submissionId}`
+        );
+      }
       console.error("[forms] review error:", error);
       setBannerCookie("danger", "The submission could not be updated.", res);
     }
