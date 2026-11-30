@@ -8,7 +8,7 @@ import com.velocitypowered.api.proxy.ServerConnection;
 import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
-import dev.anchorlight.zander.velocity.model.discord.spy.DiscordSocialSpy;
+import dev.anchorlight.zander.velocity.util.ChatLogClient;
 import dev.anchorlight.zander.velocity.util.messaging.DirectMessageCommands;
 import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
 import org.slf4j.Logger;
@@ -73,22 +73,7 @@ public class UserSocialSpyEvent {
 
         ZanderVelocityMain.getProxy().getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> {
             try {
-                DiscordSocialSpy socialSpy = DiscordSocialSpy.builder()
-                        .usernameFrom(player.getUsername())
-                        .usernameTo(targetPlayer)
-                        .directMessage(directMessage)
-                        .server(serverName)
-                        .build();
-
-                Request socialSpyReq = Request.builder()
-                        .setURL(BaseAPIURL + "/discord/spy/directMessage")
-                        .setMethod(Request.Method.POST)
-                        .addHeader("x-access-token", APIKey)
-                        .setRequestBody(socialSpy.toString())
-                        .setTimeout(Duration.ofSeconds(10))
-                        .build();
-
-                socialSpyReq.execute();
+                ChatLogClient.directMessage(player.getUsername(), targetPlayer, serverName, directMessage);
             } catch (Exception e) {
                 logger.error("Error occurred while handling social spy request for player {}", player.getUsername(), e);
             }

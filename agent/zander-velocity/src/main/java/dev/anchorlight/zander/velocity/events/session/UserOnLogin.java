@@ -8,7 +8,7 @@ import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.stonelib.http.Response;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
-import dev.anchorlight.zander.velocity.model.discord.DiscordJoin;
+import dev.anchorlight.zander.velocity.util.ChatLogClient;
 import dev.anchorlight.zander.velocity.model.session.SessionCreate;
 import dev.anchorlight.zander.velocity.model.user.UserCreation;
 
@@ -81,24 +81,7 @@ public class UserOnLogin {
             //
             // Send Discord API POST for join message
             //
-            try {
-                DiscordJoin join = DiscordJoin.builder()
-                        .username(player.getUsername())
-                        .build();
-
-                Request discordJoinReq = Request.builder()
-                        .setURL(BaseAPIURL + "/discord/join")
-                        .setMethod(Request.Method.POST)
-                        .addHeader("x-access-token", APIKey)
-                        .setRequestBody(join.toString())
-                        .setTimeout(Duration.ofSeconds(10))
-                        .build();
-
-                Response discordJoinRes = discordJoinReq.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                ZanderVelocityMain.getLogger().info("Discord join response (" + discordJoinRes.getStatusCode() + "): " + discordJoinRes.getBody());
-            } catch (Exception e) {
-                ZanderVelocityMain.getLogger().error("Discord join notification failed for " + player.getUsername(), e);
-            }
+            ChatLogClient.join(player.getUsername());
         });
     }
 }

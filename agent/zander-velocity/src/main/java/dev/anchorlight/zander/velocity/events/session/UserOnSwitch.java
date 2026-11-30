@@ -7,7 +7,7 @@ import com.velocitypowered.api.proxy.Player;
 import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
-import dev.anchorlight.zander.velocity.model.discord.DiscordSwitch;
+import dev.anchorlight.zander.velocity.util.ChatLogClient;
 import dev.anchorlight.zander.velocity.model.session.SessionSwitch;
 import org.slf4j.Logger;
 
@@ -49,24 +49,7 @@ public class UserOnSwitch {
             }
 
             // Handle Discord Switch API
-            try {
-                DiscordSwitch discordSwitch = DiscordSwitch.builder()
-                        .username(username)
-                        .server(server)
-                        .build();
-
-                Request discordSwitchReq = Request.builder()
-                        .setURL(BaseAPIURL + "/discord/switch")
-                        .setMethod(Request.Method.POST)
-                        .addHeader("x-access-token", APIKey)
-                        .setRequestBody(discordSwitch.toString())
-                        .setTimeout(Duration.ofSeconds(10))
-                        .build();
-
-                discordSwitchReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            } catch (Exception e) {
-                logger.error("Error during Discord Switch API request for player {}", username, e);
-            }
+            ChatLogClient.switched(username, server);
         });
     }
 }

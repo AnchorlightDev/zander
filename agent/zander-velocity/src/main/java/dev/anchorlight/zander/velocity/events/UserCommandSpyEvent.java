@@ -7,7 +7,7 @@ import com.velocitypowered.api.proxy.Player;
 import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
-import dev.anchorlight.zander.velocity.model.discord.spy.DiscordCommandSpy;
+import dev.anchorlight.zander.velocity.util.ChatLogClient;
 import dev.anchorlight.zander.velocity.util.messaging.DirectMessageCommands;
 import org.slf4j.Logger;
 
@@ -39,21 +39,7 @@ public class UserCommandSpyEvent {
 
         ZanderVelocityMain.getProxy().getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> {
             try {
-                DiscordCommandSpy commandSpy = DiscordCommandSpy.builder()
-                        .username(player.getUsername())
-                        .command(command)
-                        .server(server)
-                        .build();
-
-                Request commandSpyReq = Request.builder()
-                        .setURL(BaseAPIURL + "/discord/spy/command")
-                        .setMethod(Request.Method.POST)
-                        .addHeader("x-access-token", String.valueOf(APIKey))
-                        .setRequestBody(commandSpy.toString())
-                        .setTimeout(Duration.ofSeconds(10))
-                        .build();
-
-                commandSpyReq.execute();
+                ChatLogClient.command(player.getUsername(), server, command);
             } catch (Exception e) {
                 logger.error("Error sending command spy event for player {}", player.getUsername(), e);
             }

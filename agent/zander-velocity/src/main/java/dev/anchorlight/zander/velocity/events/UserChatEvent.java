@@ -16,7 +16,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
 import dev.anchorlight.zander.velocity.model.Filter;
-import dev.anchorlight.zander.velocity.model.discord.DiscordChat;
+import dev.anchorlight.zander.velocity.util.ChatLogClient;
 import dev.anchorlight.zander.velocity.util.ChatFilterClient;
 import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
 
@@ -140,21 +140,7 @@ public class UserChatEvent {
 
         ZanderVelocityMain.getProxy().getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> {
             try {
-                DiscordChat chat = DiscordChat.builder()
-                        .username(player.getUsername())
-                        .server(serverName)
-                        .content(rawMessage)
-                        .build();
-
-                Request discordChatReq = Request.builder()
-                        .setURL(BaseAPIURL + "/discord/chat")
-                        .setMethod(Request.Method.POST)
-                        .addHeader("x-access-token", String.valueOf(APIKey))
-                        .setRequestBody(chat.toString())
-                        .setTimeout(Duration.ofSeconds(10))
-                        .build();
-
-                discordChatReq.execute();
+                ChatLogClient.chat(player.getUsername(), serverName, rawMessage);
             } catch (Exception e) {
                 ZanderVelocityMain.getLogger().warn("Discord chat relay failed for player {}: {}", player.getUsername(), e.getMessage());
             }
