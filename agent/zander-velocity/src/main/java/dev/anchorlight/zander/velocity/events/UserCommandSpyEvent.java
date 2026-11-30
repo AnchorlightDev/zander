@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.events;
 
 import com.velocitypowered.api.event.Subscribe;
+import java.time.Duration;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
 import com.velocitypowered.api.proxy.Player;
 import dev.dejvokep.boostedyaml.route.Route;
@@ -49,6 +50,7 @@ public class UserCommandSpyEvent {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", String.valueOf(APIKey))
                         .setRequestBody(commandSpy.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 commandSpyReq.execute();

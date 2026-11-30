@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.events.session;
 
 import com.velocitypowered.api.event.Subscribe;
+import java.time.Duration;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.proxy.Player;
 import dev.dejvokep.boostedyaml.route.Route;
@@ -39,6 +40,7 @@ public class UserOnSwitch {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(switchSession.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 switchSessionReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -58,6 +60,7 @@ public class UserOnSwitch {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(discordSwitch.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 discordSwitchReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);

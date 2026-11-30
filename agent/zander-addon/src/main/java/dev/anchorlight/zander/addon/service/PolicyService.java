@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.addon.service;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.stonelib.http.Response;
 import dev.anchorlight.zander.addon.ZanderAddonMain;
@@ -38,6 +39,7 @@ public class PolicyService {
             pending = Request.builder()
                     .setURL(url)
                     .setMethod(Request.Method.GET)
+                    .setTimeout(Duration.ofSeconds(10))
                     .build()
                     .executeAsync();
         } catch (RuntimeException e) {

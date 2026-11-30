@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.events.session;
 
 import com.velocitypowered.api.event.Subscribe;
+import java.time.Duration;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
@@ -45,6 +46,7 @@ public class UserOnDisconnect {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(destroySession.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 Response destroySessionRes = destroySessionReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -66,6 +68,7 @@ public class UserOnDisconnect {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(leave.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 Response discordLeaveRes = discordLeaveReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);

@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.util;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.stonelib.http.Response;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
@@ -54,6 +55,7 @@ public final class ChatFilterClient {
                     .setMethod(Request.Method.POST)
                     .addHeader("x-access-token", apiKey)
                     .setRequestBody(Filter.builder().content(content).username(username).build().toString())
+                    .setTimeout(Duration.ofSeconds(TIMEOUT_SECONDS))
                     .build();
 
             // Bounded wait: StoneLib only sets a connect timeout, so a web app

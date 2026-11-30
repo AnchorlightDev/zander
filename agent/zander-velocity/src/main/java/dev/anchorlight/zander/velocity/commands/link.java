@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.commands;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.proxy.Player;
@@ -44,6 +45,7 @@ public class link implements SimpleCommand {
                         .addHeader("x-access-token", apiKey)
                         .addHeader("Content-Type", "application/json")
                         .setRequestBody(body)
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 Response res = req.execute();

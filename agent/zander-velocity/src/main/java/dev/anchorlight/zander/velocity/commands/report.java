@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.commands;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.proxy.Player;
@@ -143,6 +144,7 @@ public class report implements SimpleCommand {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(report.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 // Get the response from the API (a 400 carries the reason, e.g. unknown player)

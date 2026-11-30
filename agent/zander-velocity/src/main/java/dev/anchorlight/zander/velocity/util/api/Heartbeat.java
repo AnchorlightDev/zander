@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.util.api;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.stonelib.http.Response;
@@ -30,6 +31,7 @@ public class Heartbeat {
                         .setURL(BaseAPIURL + "/heartbeat")
                         .setMethod(Request.Method.GET)
                         .addHeader("x-access-token", APIKey)
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 // A TimeoutException lands in the catch below and counts as a failure.

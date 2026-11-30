@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.events;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
 import com.velocitypowered.api.proxy.Player;
@@ -150,6 +151,7 @@ public class UserChatEvent {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", String.valueOf(APIKey))
                         .setRequestBody(chat.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 discordChatReq.execute();

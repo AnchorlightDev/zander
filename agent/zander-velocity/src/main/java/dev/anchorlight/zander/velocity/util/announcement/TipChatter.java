@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.util.announcement;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.stonelib.http.Response;
@@ -48,6 +49,7 @@ public class TipChatter {
                                     + URLEncoder.encode(serverName, StandardCharsets.UTF_8))
                             .setMethod(Request.Method.GET)
                             .addHeader("x-access-token", APIKey)
+                            .setTimeout(Duration.ofSeconds(10))
                             .build();
 
                     Response res = req.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);

@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.events;
 
 import com.velocitypowered.api.event.Subscribe;
+import java.time.Duration;
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ServerConnection;
@@ -84,6 +85,7 @@ public class UserSocialSpyEvent {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(socialSpy.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 socialSpyReq.execute();

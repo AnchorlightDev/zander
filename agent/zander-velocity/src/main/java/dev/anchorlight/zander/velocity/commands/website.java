@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.commands;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.command.SimpleCommand;
 import dev.dejvokep.boostedyaml.route.Route;
@@ -24,6 +25,7 @@ public class website implements SimpleCommand {
                         .setURL(BaseAPIURL + "/web/configuration")
                         .setMethod(Request.Method.GET)
                         .addHeader("x-access-token", APIKey)
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 Response res = req.execute();

@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.events.session;
 
 import com.velocitypowered.api.event.Subscribe;
+import java.time.Duration;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.proxy.Player;
 import dev.dejvokep.boostedyaml.route.Route;
@@ -45,6 +46,7 @@ public class UserOnLogin {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(createUser.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 Response createUserRes = createUserReq.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -67,6 +69,7 @@ public class UserOnLogin {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(createSession.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 Response createSessionRes = createSessionReq.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -88,6 +91,7 @@ public class UserOnLogin {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(join.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 Response discordJoinRes = discordJoinReq.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
