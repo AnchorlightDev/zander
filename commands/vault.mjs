@@ -41,7 +41,6 @@ export class RanksCommand extends Command {
 
     interaction.reply({
       embeds: [embed],
-      empheral: false,
     });
   }
 }

@@ -155,10 +155,12 @@ export default function userApiRoute(app, config, db, features, lang) {
       let params = [];
 
       if (username) {
-        dbQuery = `SELECT ${SAFE_COLUMNS} FROM users WHERE username=?`;
+        // username and discordId are not unique: a placeholder row can share
+        // them with the real account, which callers read as data[0].
+        dbQuery = `SELECT ${SAFE_COLUMNS} FROM users WHERE username=? ORDER BY COALESCE(is_placeholder, 0) ASC, userId ASC`;
         params = [username];
       } else if (discordId) {
-        dbQuery = `SELECT ${SAFE_COLUMNS} FROM users WHERE discordId=?`;
+        dbQuery = `SELECT ${SAFE_COLUMNS} FROM users WHERE discordId=? ORDER BY COALESCE(is_placeholder, 0) ASC, userId ASC`;
         params = [discordId];
       } else {
         dbQuery = `SELECT ${SAFE_COLUMNS} FROM users WHERE userId=?`;

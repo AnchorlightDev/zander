@@ -2,9 +2,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockDbQuery = vi.fn();
 
+const mockTransactions = vi.fn();
+
 vi.mock("../../controllers/databaseController.js", () => ({
   default: { query: mockDbQuery },
   luckpermsDb: { query: vi.fn() },
+  // Run the transaction body against the same recorded query mock.
+  withPoolTransaction: async (fn) => {
+    mockTransactions();
+    const q = (sql, params = []) =>
+      new Promise((resolve, reject) =>
+        mockDbQuery(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)))
+      );
+    return fn(q);
+  },
 }));
 
 vi.mock("../../api/common.js", () => ({
@@ -50,6 +61,8 @@ describe("mergePlaceholderUser", () => {
       survivingUserId: 20,
       discordIdTransferred: true,
     });
+    // Every write runs inside one transaction.
+    expect(mockTransactions).toHaveBeenCalledTimes(1);
 
     const calls = sqlCalls();
 

@@ -1,5 +1,5 @@
 import { hashEmail } from "../api/common.js";
-import db, { luckpermsDb } from "./databaseController.js";
+import db, { luckpermsDb, withPoolTransaction } from "./databaseController.js";
 import { sanitizeForumHtml } from "../lib/htmlSanitize.js";
 import { resolveEffectiveNodes } from "../lib/permissions/resolveNodes.mjs";
 import { listAllNodes } from "../lib/permissions/zanderNodes.mjs";
@@ -1127,15 +1127,15 @@ export async function linkDiscordAccount(userId, discordId, discordHandle = null
 // or the ticket that triggered the ghost account gets destroyed with it.
 // supportTicketParticipants has a UNIQUE(ticketId, userId), hence UPDATE IGNORE
 // plus a follow-up delete of any rows that could not be moved.
-async function repointUserReferences(fromUserId, toUserId) {
-  await runQuery(`UPDATE supportTickets SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
-  await runQuery(`UPDATE supportTicketMessages SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
-  await runQuery(`UPDATE userNotifications SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
-  await runQuery(
+async function repointUserReferences(fromUserId, toUserId, q = runQuery) {
+  await q(`UPDATE supportTickets SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
+  await q(`UPDATE supportTicketMessages SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
+  await q(`UPDATE userNotifications SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
+  await q(
     `UPDATE IGNORE supportTicketParticipants SET userId = ? WHERE userId = ?`,
     [toUserId, fromUserId]
   );
-  await runQuery(`DELETE FROM supportTicketParticipants WHERE userId = ?`, [fromUserId]);
+  await q(`DELETE FROM supportTicketParticipants WHERE userId = ?`, [fromUserId]);
 }
 
 /*
@@ -1196,25 +1196,30 @@ export async function mergePlaceholderUser(placeholderUserId, survivingUserId) {
     discordIdTransferred: false,
   };
 
-  if (placeholder.discordId && !surviving.discordId) {
-    await runQuery(`UPDATE users SET discordId = ? WHERE userId = ?`, [
-      placeholder.discordId,
-      survivingUserId,
-    ]);
-    summary.discordIdTransferred = true;
-  }
+  // One transaction: a failure part-way (after the placeholder's discordId is
+  // cleared but before its tickets move) would otherwise leave tickets split
+  // across two rows with no Discord id left to find the ghost by and retry.
+  await withPoolTransaction(async (q) => {
+    // Clear the placeholder's discordId first so the users.discordId lookups
+    // (and any unique expectations callers have) never see it on two rows.
+    await q(`UPDATE users SET discordId = NULL WHERE userId = ?`, [placeholderUserId]);
 
-  // Clear the placeholder's discordId first so the users.discordId lookups
-  // (and any unique expectations callers have) never see it on two rows.
-  await runQuery(`UPDATE users SET discordId = NULL WHERE userId = ?`, [placeholderUserId]);
+    if (placeholder.discordId && !surviving.discordId) {
+      await q(`UPDATE users SET discordId = ? WHERE userId = ?`, [
+        placeholder.discordId,
+        survivingUserId,
+      ]);
+      summary.discordIdTransferred = true;
+    }
 
-  await repointUserReferences(placeholderUserId, survivingUserId);
+    await repointUserReferences(placeholderUserId, survivingUserId, q);
 
-  if (placeholder.uuid) {
-    await runQuery(`DELETE FROM userVerifyLink WHERE uuid = ?`, [placeholder.uuid]);
-  }
+    if (placeholder.uuid) {
+      await q(`DELETE FROM userVerifyLink WHERE uuid = ?`, [placeholder.uuid]);
+    }
 
-  await runQuery(`DELETE FROM users WHERE userId = ?`, [placeholderUserId]);
+    await q(`DELETE FROM users WHERE userId = ?`, [placeholderUserId]);
+  });
 
   return summary;
 }

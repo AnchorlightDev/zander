@@ -234,13 +234,17 @@ export async function logEventAudit(eventId, actorId, actorName, action, details
 async function syncRankAccess(eventId, slugs) {
   const rankSlugs = normaliseRankSlugs(slugs);
 
-  await prisma.event_rank_access.deleteMany({ where: { eventId: parseInt(eventId) } });
-
-  if (rankSlugs.length > 0) {
-    await prisma.event_rank_access.createMany({
-      data: rankSlugs.map((rankSlug) => ({ eventId: parseInt(eventId), rankSlug })),
-    });
-  }
+  // One transaction: a rank event with no rankAccess rows is treated as
+  // public (publicVisibilityWhere), so a failed insert or a read between the
+  // delete and the insert must never see the list empty.
+  await prisma.$transaction(async (tx) => {
+    await tx.event_rank_access.deleteMany({ where: { eventId: parseInt(eventId) } });
+    if (rankSlugs.length > 0) {
+      await tx.event_rank_access.createMany({
+        data: rankSlugs.map((rankSlug) => ({ eventId: parseInt(eventId), rankSlug })),
+      });
+    }
+  });
 
   return rankSlugs;
 }
@@ -566,18 +570,22 @@ export async function updateEvent(eventId, data, actorId, actorName) {
 
   // Update hosts if provided
   if (Array.isArray(data.hosts)) {
-    await prisma.event_hosts.deleteMany({ where: { eventId: parseInt(eventId) } });
-    if (data.hosts.length > 0) {
-      await prisma.event_hosts.createMany({
-        data: data.hosts.map((h) => ({
-          eventId: parseInt(eventId),
-          userId: h.userId ? parseInt(h.userId) : null,
-          discordUserId: h.discordUserId || null,
-          displayName: h.displayName || null,
-          role: h.role || "host",
-        })),
-      });
-    }
+    // Replace the host list atomically so a failed insert cannot leave the
+    // event with no hosts.
+    await prisma.$transaction(async (tx) => {
+      await tx.event_hosts.deleteMany({ where: { eventId: parseInt(eventId) } });
+      if (data.hosts.length > 0) {
+        await tx.event_hosts.createMany({
+          data: data.hosts.map((h) => ({
+            eventId: parseInt(eventId),
+            userId: h.userId ? parseInt(h.userId) : null,
+            discordUserId: h.discordUserId || null,
+            displayName: h.displayName || null,
+            role: h.role || "host",
+          })),
+        });
+      }
+    });
   }
 
   // Move the announcements with the event -- whichever end moved, since

@@ -24,7 +24,6 @@ export class RulesCommand extends Command {
 
     interaction.reply({
       embeds: [embed],
-      empheral: false,
     });
   }
 }

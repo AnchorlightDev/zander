@@ -1,6 +1,13 @@
 import { isFeatureEnabled, optional } from "../common.js";
 import { withPoolTransaction } from "../../controllers/databaseController.js";
 import { claimPendingTasks } from "../../lib/bridgeTaskClaim.mjs";
+import {
+  applyMetadataPlaceholders,
+  mergeMetadata,
+  normalizeCommand,
+  safeJsonParse,
+  toMetadataObject,
+} from "../../lib/bridgeCommands.mjs";
 
 const BASE_ENDPOINT = "/api/bridge";
 const TASK_TABLE = "executorTasks";
@@ -8,69 +15,6 @@ const ROUTINE_TABLE = "executorRoutines";
 const ROUTINE_STEPS_TABLE = "executorRoutineSteps";
 
 const VALID_STATUSES = ["pending", "processing", "completed", "failed"];
-
-function normalizeCommand(command) {
-  if (typeof command !== "string") {
-    return "";
-  }
-
-  return command.trim().replace(/^\/+/, "").trim();
-}
-
-function toMetadataObject(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-
-  return value;
-}
-
-function mergeMetadata(...sources) {
-  const merged = {};
-  let hasEntries = false;
-
-  sources.forEach((source) => {
-    const metadata = toMetadataObject(source);
-    if (!metadata) {
-      return;
-    }
-
-    Object.entries(metadata).forEach(([key, value]) => {
-      merged[key] = value;
-      hasEntries = true;
-    });
-  });
-
-  return hasEntries ? merged : null;
-}
-
-function escapeRegExp(string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function applyMetadataPlaceholders(command, ...metadataSources) {
-  let resolved = typeof command === "string" ? command : "";
-
-  const mergedMetadata = mergeMetadata(...metadataSources);
-  if (!mergedMetadata) {
-    return resolved;
-  }
-
-  Object.entries(mergedMetadata).forEach(([key, value]) => {
-    if (value === undefined || value === null) {
-      return;
-    }
-
-    const replacement = typeof value === "string" ? value : String(value);
-    const escapedKey = escapeRegExp(key);
-    // Double-brace syntax: {{key}} or {{ key }}
-    resolved = resolved.replace(new RegExp(`{{\\s*${escapedKey}\\s*}}`, "gi"), replacement);
-    // Single-brace syntax: {key} — only when not part of a double-brace sequence
-    resolved = resolved.replace(new RegExp(`(?<!\\{)\\{\\s*${escapedKey}\\s*\\}(?!\\})`, "gi"), replacement);
-  });
-
-  return resolved;
-}
 
 function toBoolean(value) {
   if (typeof value === "boolean") return value;
@@ -80,16 +24,6 @@ function toBoolean(value) {
   }
 
   return false;
-}
-
-function safeJsonParse(value) {
-  if (!value) return null;
-
-  try {
-    return JSON.parse(value);
-  } catch (error) {
-    return null;
-  }
 }
 
 export default function bridgeApiRoute(app, config, db, features, lang) {

@@ -768,6 +768,17 @@ export class BridgeCommand extends Command {
             return i.update({ embeds: [canceledEmbed], components: [] });
           }
 
+          // Stop the collector and acknowledge the click before the API call:
+          // a clear that takes longer than 3s would otherwise expire the
+          // button token (i.update throws), and a second click before stop()
+          // would send a second clear.
+          collector.stop("confirmed");
+          try {
+            await i.deferUpdate();
+          } catch {
+            // The token is already gone; the result still goes to editReply.
+          }
+
           try {
             const payload = {
               actioningUser: userGetData.userId,
@@ -792,16 +803,14 @@ export class BridgeCommand extends Command {
               .setDescription(apiData.message || "The executor queue has been cleared.")
               .setColor(Colors.Green);
 
-            collector.stop("completed");
-            return i.update({ embeds: [successEmbed], components: [] });
+            return interaction.editReply({ embeds: [successEmbed], components: [] }).catch(() => {});
           } catch (error) {
             const errorEmbed = new EmbedBuilder()
               .setTitle("Bridge Clear Error")
               .setDescription(error.message || "There was an error clearing the bridge.")
               .setColor(Colors.Red);
 
-            collector.stop("failed");
-            return i.update({ embeds: [errorEmbed], components: [] });
+            return interaction.editReply({ embeds: [errorEmbed], components: [] }).catch(() => {});
           }
         });
 

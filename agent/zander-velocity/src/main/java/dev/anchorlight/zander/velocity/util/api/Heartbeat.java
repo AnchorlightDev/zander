@@ -30,9 +30,27 @@ public class Heartbeat {
                         .build();
 
                 Response res = req.execute();
-                String json = res.getBody();
-                Boolean heartbeat = JsonPath.read(json, "$.success");
+                int status = res.getStatusCode();
 
+                // A 4xx is this proxy's configuration (revoked key, missing
+                // heartbeat scope, wrong URL), not the API being down. Kicking
+                // every player for it would turn a key change into a network
+                // outage, so log it loudly and keep players connected.
+                if (!countsAsOutage(status)) {
+                    consecutiveFailures.set(0);
+                    ZanderVelocityMain.getLogger().error(
+                            "API Heartbeat was rejected with HTTP {}. Check BaseAPIURL and that the APIKey is valid and "
+                                    + "has the heartbeat scope (/dashboard/apikeys). Players are not being kicked for this.",
+                            status);
+                    return;
+                }
+
+                if (status >= 500) {
+                    recordFailure("API Heartbeat returned HTTP " + status + ".", null);
+                    return;
+                }
+
+                Boolean heartbeat = JsonPath.read(res.getBody(), "$.success");
                 if (Boolean.TRUE.equals(heartbeat)) {
                     consecutiveFailures.set(0);
                 } else {
@@ -63,5 +81,14 @@ public class Heartbeat {
 
     static boolean shouldKick(int consecutiveFailures) {
         return consecutiveFailures >= FAILURE_THRESHOLD;
+    }
+
+    /**
+     * Whether an HTTP status means the API may be down (and so counts toward
+     * the kick threshold). 2xx is checked further by its body; 5xx counts;
+     * 4xx is a configuration problem on this proxy and never kicks anyone.
+     */
+    static boolean countsAsOutage(int status) {
+        return status < 400 || status >= 500;
     }
 }

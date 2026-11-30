@@ -27,7 +27,7 @@
  *   {{ isGift }}            — 'true' or 'false'
  */
 
-import db from "./databaseController.js";
+import db, { withPoolTransaction } from "./databaseController.js";
 import fetch from "node-fetch";
 import { publicGifterName } from "../lib/webstore/giftPrivacy.mjs";
 import { planStripeCategorySync } from "../lib/webstore/stripeCategorySync.mjs";
@@ -1003,46 +1003,54 @@ export async function enqueueCommands({
   if (!Array.isArray(commands) || !commands.length) return [];
 
   const minecraftCmds = commands.filter((c) => (c.commandType || "minecraft") === "minecraft");
-  const runIds = [];
+  if (!minecraftCmds.length) return [];
 
-  for (const cmd of minecraftCmds) {
-    const resolvedCommand = resolveCommandTemplate(cmd.commandTemplate, metadata);
+  // All of a purchase's commands, and each task's run row, commit together.
+  // The webhook treats "any grant run exists" as already fulfilled, so a
+  // partial enqueue followed by a Stripe retry would either grant twice or
+  // never deliver the remaining commands.
+  return withPoolTransaction(async (query) => {
+    const runIds = [];
 
-    // Insert executor task — picked up by zander-addon and run as a console command.
-    // Use the command's configured serverSlug so the right server claims the task.
-    const taskSlug = cmd.serverSlug || "any";
-    const taskResult = await query(
-      `INSERT INTO executorTasks (slug, command, status, priority, metadata, createdAt, updatedAt)
-       VALUES (?, ?, 'pending', ?, ?, NOW(), NOW())`,
-      [
-        taskSlug,
-        resolvedCommand,
-        priority,
-        JSON.stringify({ source: "webstore", purchaseId, action, ...metadata }),
-      ]
-    );
+    for (const cmd of minecraftCmds) {
+      const resolvedCommand = resolveCommandTemplate(cmd.commandTemplate, metadata);
 
-    const executorTaskId = taskResult.insertId;
+      // Insert executor task — picked up by zander-addon and run as a console command.
+      // Use the command's configured serverSlug so the right server claims the task.
+      const taskSlug = cmd.serverSlug || "any";
+      const taskResult = await query(
+        `INSERT INTO executorTasks (slug, command, status, priority, metadata, createdAt, updatedAt)
+         VALUES (?, ?, 'pending', ?, ?, NOW(), NOW())`,
+        [
+          taskSlug,
+          resolvedCommand,
+          priority,
+          JSON.stringify({ source: "webstore", purchaseId, action, ...metadata }),
+        ]
+      );
 
-    const runResult = await query(
-      `INSERT INTO webstoreCommandRuns
-         (purchaseId, stripeSubscriptionId, action, commandTemplate,
-          resolvedCommand, executorTaskId, status, attempts)
-       VALUES (?, ?, ?, ?, ?, ?, 'queued', 0)`,
-      [
-        purchaseId,
-        stripeSubscriptionId || null,
-        action,
-        cmd.commandTemplate,
-        resolvedCommand,
-        executorTaskId,
-      ]
-    );
+      const executorTaskId = taskResult.insertId;
 
-    runIds.push(runResult.insertId);
-  }
+      const runResult = await query(
+        `INSERT INTO webstoreCommandRuns
+           (purchaseId, stripeSubscriptionId, action, commandTemplate,
+            resolvedCommand, executorTaskId, status, attempts)
+         VALUES (?, ?, ?, ?, ?, ?, 'queued', 0)`,
+        [
+          purchaseId,
+          stripeSubscriptionId || null,
+          action,
+          cmd.commandTemplate,
+          resolvedCommand,
+          executorTaskId,
+        ]
+      );
 
-  return runIds;
+      runIds.push(runResult.insertId);
+    }
+
+    return runIds;
+  });
 }
 
 /**

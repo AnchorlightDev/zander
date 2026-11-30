@@ -1836,13 +1836,19 @@ export async function notifyTicketStatusChange(ticketId, status, actor) {
 
 export async function getUserIdByDiscordId(discordId) {
     return new Promise((resolve, reject) => {
-        db.query("SELECT userId FROM users WHERE discordId = ?", [discordId], (err, results) => {
-            if (err) {
-                reject(err);
-            } else {
-                resolve(results[0] ? results[0].userId : null);
+        // discordId is not unique (a support-bot ghost row can share it with the
+        // linked account); prefer the real account, as UserGetter.byDiscordId does.
+        db.query(
+            "SELECT userId FROM users WHERE discordId = ? ORDER BY COALESCE(is_placeholder, 0) ASC, userId ASC LIMIT 1",
+            [discordId],
+            (err, results) => {
+                if (err) {
+                    reject(err);
+                } else {
+                    resolve(results[0] ? results[0].userId : null);
+                }
             }
-        });
+        );
     });
 }
 

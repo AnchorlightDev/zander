@@ -24,6 +24,7 @@ import net.luckperms.api.platform.PlayerAdapter;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 public class UserChatEvent {
 
@@ -36,6 +37,9 @@ public class UserChatEvent {
      * order between the two undefined.
      */
     private static final short CHAT_PRIORITY = -32000;
+
+    /** Longest the chat filter call may hold a message before it is rejected. */
+    private static final long FILTER_TIMEOUT_SECONDS = 4;
 
     // NOTE: PlayerChatEvent.setResult is deprecated — on 1.19.1+ a denied
     // result kicks the player instead of dropping the message, unless
@@ -90,7 +94,11 @@ public class UserChatEvent {
                     .setRequestBody(phrase.toString())
                     .build();
 
-            Response phraseRes = phraseReq.execute();
+            // Bounded wait: StoneLib only sets a connect timeout, so a web app
+            // that accepts the connection and then stalls would hold this
+            // player's chat (and an event thread) indefinitely. On timeout the
+            // catch below rejects the message with the "filter unreachable" note.
+            Response phraseRes = phraseReq.executeAsync().get(FILTER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             String phraseJson = phraseRes.getBody();
 
             Boolean success = JsonPath.parse(phraseJson).read("$.success");
