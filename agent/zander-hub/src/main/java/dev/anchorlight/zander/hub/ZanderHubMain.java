@@ -8,7 +8,6 @@ import dev.anchorlight.stonelib.region.SelectionWand;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -78,8 +77,10 @@ public class ZanderHubMain extends JavaPlugin {
         PortalActivationHandler activationHandler = new PortalActivationHandler(this, portalSessions, bridgeClient);
         SelectionManager selections = new SelectionManager();
         SelectionWand portalWand = new SelectionWand(this, "portal_wand", selections, (player, corner, point) ->
-                player.sendMessage(MiniMessage.miniMessage().deserialize("<yellow>Position " + corner + " set: <white>"
-                        + point.world() + " " + point.x() + ", " + point.y() + ", " + point.z() + "</white></yellow>")));
+                // Composed rather than concatenated into MiniMessage, so no value is parsed as tags.
+                player.sendMessage(Component.text("Position " + corner + " set: ", NamedTextColor.YELLOW)
+                        .append(Component.text(point.world() + " " + point.x() + ", " + point.y() + ", " + point.z(),
+                                NamedTextColor.WHITE))));
         portalRenderer = new PortalRenderer(portalService, portalIndex);
         portalService.setChangeListener(portalRenderer::apply);
         portalRenderer.renderAll();

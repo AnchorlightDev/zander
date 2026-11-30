@@ -16,6 +16,7 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
 import dev.anchorlight.zander.velocity.model.Filter;
 import dev.anchorlight.zander.velocity.model.discord.DiscordChat;
+import dev.anchorlight.zander.velocity.util.ChatFilterClient;
 import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
 
 import net.luckperms.api.LuckPermsProvider;
@@ -40,12 +41,9 @@ public class UserChatEvent {
      */
     private static final short CHAT_PRIORITY = -32000;
 
-    /** Longest the chat filter call may hold a message before it is rejected. */
-    private static final long FILTER_TIMEOUT_SECONDS = 4;
-
-    /** Only a 2xx response carries a filter verdict; anything else is an API or key problem. */
+    /** Only a 2xx response carries a filter verdict; see {@link ChatFilterClient}. */
     static boolean isFilterVerdict(int status) {
-        return status >= 200 && status < 300;
+        return ChatFilterClient.isFilterVerdict(status);
     }
 
     /**
@@ -99,53 +97,23 @@ public class UserChatEvent {
         // Pass numeric-only messages through without processing (e.g. QuickShop quantity input)
         if (rawMessage.matches("^[0-9]+$")) return;
 
-        // Check chat for blocked content
-        try {
-            Filter phrase = Filter.builder()
-                    .content(rawMessage)
-                    .username(player.getUsername())
-                    .build();
-
-            Request phraseReq = Request.builder()
-                    .setURL(BaseAPIURL + "/filter")
-                    .setMethod(Request.Method.POST)
-                    .addHeader("x-access-token", APIKey)
-                    .setRequestBody(phrase.toString())
-                    .build();
-
-            // Bounded wait: StoneLib only sets a connect timeout, so a web app
-            // that accepts the connection and then stalls would hold this
-            // player's chat (and an event thread) indefinitely. On timeout the
-            // catch below rejects the message with the "filter unreachable" note.
-            Response phraseRes = phraseReq.executeAsync().get(FILTER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            int status = phraseRes.getStatusCode();
-            // A 401/403 body is also {success:false, message}; without this
-            // check a revoked key or missing filter scope showed every player
-            // the auth error in red as if the filter had caught their message.
-            // Treat any non-2xx as "filter unreachable" instead (catch below).
-            if (!isFilterVerdict(status)) {
-                throw new IllegalStateException("Chat filter returned HTTP " + status
-                        + (status == 401 || status == 403
-                                ? "; check the proxy APIKey and that it has the filter scope (/dashboard/apikeys)"
-                                : ""));
-            }
-            String phraseJson = phraseRes.getBody();
-
-            Boolean success = JsonPath.parse(phraseJson).read("$.success");
-            String phraseCaughtMessage = JsonPath.read(phraseJson, "$.message");
-
-            if (!success) {
-                Component builder = Component.text(phraseCaughtMessage).color(NamedTextColor.RED);
-                player.sendMessage(builder);
+        // Check chat for blocked content (shared with /msg and /r).
+        ChatFilterClient.Verdict verdict = ChatFilterClient.check(player.getUsername(), rawMessage);
+        switch (verdict.outcome()) {
+            case BLOCKED -> {
+                player.sendMessage(Component.text(verdict.message()).color(NamedTextColor.RED));
                 event.setResult(PlayerChatEvent.ChatResult.denied());
                 return;
             }
-        } catch (Exception e) {
-            Component builder = Component.text("The chat filter could not be reached at this time, there maybe an issue with the API.").color(NamedTextColor.YELLOW);
-            player.sendMessage(builder);
-            event.setResult(PlayerChatEvent.ChatResult.denied());
-            ZanderVelocityMain.getLogger().error("Chat filter error for player {}", player.getUsername(), e);
-            return;
+            case UNREACHABLE -> {
+                player.sendMessage(Component.text(ChatFilterClient.UNREACHABLE_MESSAGE).color(NamedTextColor.YELLOW));
+                event.setResult(PlayerChatEvent.ChatResult.denied());
+                ZanderVelocityMain.getLogger().error("Chat filter error for player {}", player.getUsername(), verdict.error());
+                return;
+            }
+            case ALLOWED -> {
+                // fall through to delivery
+            }
         }
 
         // The filter approved the message: deliver it in-game first, then

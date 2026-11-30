@@ -1,7 +1,8 @@
 package dev.anchorlight.zander.velocity.util;
 
 public class ChatFreezeManager {
-    private static boolean chatFrozen = false;
+    // Written by the /freezechat command thread, read on chat event threads.
+    private static volatile boolean chatFrozen = false;
 
     public static boolean isChatFrozen() {
         return chatFrozen;

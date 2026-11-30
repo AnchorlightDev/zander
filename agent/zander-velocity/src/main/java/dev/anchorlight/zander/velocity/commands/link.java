@@ -53,7 +53,7 @@ public class link implements SimpleCommand {
 
                 if (success) {
                     player.sendMessage(Component.text(message).color(NamedTextColor.GREEN));
-                    player.sendMessage(Component.text("Enter this code on the website to finish linking. It expires in 5 minutes — run /link again for a new one.")
+                    player.sendMessage(Component.text("Enter this code on the website to finish linking. It expires in 5 minutes; run /link again for a new one.")
                             .color(NamedTextColor.YELLOW));
                 } else {
                     // e.g. already linked, or not yet in the player base.

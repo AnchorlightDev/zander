@@ -54,7 +54,7 @@ public record UserVerifyResult(boolean success, String message) {
             return Component.text(message != null ? message : "Your account has been linked.", NamedTextColor.GREEN);
         }
         if (alreadyLinked()) {
-            return Component.text("You're already linked — no need to be here. You can rejoin the main server.", NamedTextColor.GREEN);
+            return Component.text("You're already linked, so there's no need to be here. You can rejoin the main server.", NamedTextColor.GREEN);
         }
         return Component.text(message != null ? message : "Verification failed.", NamedTextColor.RED);
     }

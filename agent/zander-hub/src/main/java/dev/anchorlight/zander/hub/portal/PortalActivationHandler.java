@@ -3,6 +3,7 @@ package dev.anchorlight.zander.hub.portal;
 import dev.anchorlight.zander.hub.ZanderHubMain;
 import dev.anchorlight.zander.hub.bridge.BridgeClient;
 import dev.anchorlight.zander.hub.bridge.BridgeMessage;
+import dev.anchorlight.zander.hub.bridge.ConnectFeedback;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -13,7 +14,7 @@ import org.bukkit.entity.Player;
 /**
  * Executes a portal's destination once {@link PortalMovementListener} has confirmed entry:
  * either a local teleport or a bridge-mediated server-transfer request. Server access is
- * never decided here — only Velocity's response determines the outcome.
+ * never decided here; only Velocity's response determines the outcome.
  */
 public class PortalActivationHandler {
     private final ZanderHubMain plugin;
@@ -64,19 +65,15 @@ public class PortalActivationHandler {
                         return;
                     }
                     if (error != null) {
-                        send(player, "messages.portal.connection-failed", "<red>Failed to connect, please try again.</red>");
+                        player.sendMessage(ConnectFeedback.noResponse(ConnectFeedback.from(plugin.getConfig())));
                         return;
                     }
-                    switch (response) {
-                        case BridgeMessage.ConnectStarted ignored -> playSound(player, portal);
-                        case BridgeMessage.ConnectDenied denied ->
-                                player.sendMessage(MiniMessage.miniMessage().deserialize(
-                                        denied.reason().isBlank() ? "<red>Access denied.</red>" : "<red>" + denied.reason() + "</red>"));
-                        case BridgeMessage.ConnectFailed failed ->
-                                player.sendMessage(MiniMessage.miniMessage().deserialize(
-                                        failed.reason().isBlank() ? "<red>Connection failed.</red>" : "<red>" + failed.reason() + "</red>"));
-                        default -> { }
+                    if (response instanceof BridgeMessage.ConnectStarted) {
+                        playSound(player, portal); // connection-started was already shown above
+                        return;
                     }
+                    ConnectFeedback.forResponse(ConnectFeedback.from(plugin.getConfig()), response)
+                            .ifPresent(player::sendMessage);
                 }));
     }
 

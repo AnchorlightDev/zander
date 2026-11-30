@@ -2,6 +2,7 @@ package dev.anchorlight.zander.hub.commands;
 
 import dev.anchorlight.zander.hub.ZanderHubMain;
 import dev.anchorlight.zander.hub.bridge.BridgeMessage;
+import dev.anchorlight.zander.hub.bridge.ConnectFeedback;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -16,7 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * /connect <server> — asks the proxy to move the player to another server.
+ * /connect <server>: asks the proxy to move the player to another server.
  *
  * Uses the same hub bridge request as the navigation compass, so the proxy
  * (zander-velocity's HubBridgeListener) stays the only authority: it rejects
@@ -37,7 +38,7 @@ public class connect implements CommandExecutor {
             return true;
         }
         if (ZanderHubMain.bridgeClient == null) {
-            player.sendMessage(Component.text("Server switching is unavailable right now.", NamedTextColor.RED));
+            player.sendMessage(ConnectFeedback.bridgeUnavailable());
             return true;
         }
 
@@ -53,18 +54,16 @@ public class connect implements CommandExecutor {
                     if (!player.isOnline()) {
                         return;
                     }
+                    ConnectFeedback.Messages messages = ConnectFeedback.from(ZanderHubMain.plugin.getConfig());
                     if (error != null) {
-                        player.sendMessage(Component.text("Failed to connect, please try again.", NamedTextColor.RED));
+                        player.sendMessage(ConnectFeedback.noResponse(messages));
                         return;
                     }
-                    switch (response) {
-                        case BridgeMessage.ConnectStarted ignored ->
-                                player.sendMessage(Component.text("Connecting you to " + serverId + "...", NamedTextColor.YELLOW));
-                        case BridgeMessage.ConnectDenied denied ->
-                                player.sendMessage(Component.text(denied.reason(), NamedTextColor.RED));
-                        case BridgeMessage.ConnectFailed failed ->
-                                player.sendMessage(Component.text(failed.reason(), NamedTextColor.RED));
-                        default -> { }
+                    if (response instanceof BridgeMessage.ConnectStarted) {
+                        // /connect names the server the player typed (plain text).
+                        player.sendMessage(Component.text("Connecting you to " + serverId + "...", NamedTextColor.YELLOW));
+                    } else {
+                        ConnectFeedback.forResponse(messages, response).ifPresent(player::sendMessage);
                     }
                 }));
         return true;

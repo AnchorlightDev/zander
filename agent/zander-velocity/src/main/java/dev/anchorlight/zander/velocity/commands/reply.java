@@ -7,7 +7,7 @@ import lombok.NonNull;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
-import dev.anchorlight.zander.velocity.util.messaging.MessageDisplayNameResolver;
+import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageDelivery;
 import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
 
 import java.util.Arrays;
@@ -64,20 +64,7 @@ public class reply implements SimpleCommand {
         }
 
         String message = String.join(" ", Arrays.copyOfRange(args, 0, args.length));
-        Component senderMessage = Component.text("To ").color(NamedTextColor.GRAY)
-                .append(MessageDisplayNameResolver.resolve(target))
-                .append(Component.text(": ").color(NamedTextColor.GRAY))
-                .append(Component.text(message).color(NamedTextColor.WHITE));
-        Component targetMessage = Component.text("From ").color(NamedTextColor.GRAY)
-                .append(MessageDisplayNameResolver.resolve(player))
-                .append(Component.text(": ").color(NamedTextColor.GRAY))
-                .append(Component.text(message).color(NamedTextColor.WHITE));
-
-        player.sendMessage(senderMessage);
-        target.sendMessage(targetMessage);
-
-        messageService.updateNameCache(player.getUniqueId(), player.getUsername());
-        messageService.updateNameCache(target.getUniqueId(), target.getUsername());
-        messageService.setLastConversation(player.getUniqueId(), target.getUniqueId());
+        // Freeze and filter apply to private messages too; see PrivateMessageDelivery.
+        PrivateMessageDelivery.send(player, target, message, messageService);
     }
 }

@@ -22,6 +22,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 import dev.anchorlight.zander.hub.ConfigurationManager;
+import dev.anchorlight.zander.hub.gui.HubCompassItem;
 import dev.anchorlight.zander.hub.items.NavigationCompassItem;
 import dev.anchorlight.zander.hub.utils.Misc;
 import dev.anchorlight.zander.hub.utils.WelcomeSounds;
@@ -81,7 +82,9 @@ public class HubPlayerJoin implements Listener {
         player.teleport(ConfigurationManager.getHubLocations().getSpawn());
         player.getInventory().clear();
         player.getInventory().setHeldItemSlot(compassSlot);
-        player.getInventory().setItem(compassSlot, NavigationCompassItem.createCompass());
+        if (HubCompassItem.isEnabled()) {
+            player.getInventory().setItem(compassSlot, NavigationCompassItem.createCompass());
+        }
         resetVitals(player);
     }
 

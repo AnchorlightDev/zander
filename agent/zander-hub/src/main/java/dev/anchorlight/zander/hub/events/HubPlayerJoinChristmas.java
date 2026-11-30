@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.hub.events;
 
 import dev.anchorlight.zander.hub.ZanderHubMain;
+import dev.anchorlight.zander.hub.seasonal.SeasonalZone;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -10,7 +11,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -69,27 +69,15 @@ public class HubPlayerJoinChristmas implements Listener {
                 "Isaiah 9:6 // New International Version (NIV)", NamedTextColor.AQUA));
     }
 
-    static final ZoneId DEFAULT_ZONE = ZoneId.of("Australia/Sydney");
-
     public boolean isChristmasOccasion() {
         // Same time zone as the seasonal snow, so both follow the community's
         // calendar rather than the host machine's clock.
-        ZoneId zone = zoneFor(plugin.getConfig().getString("seasonal-snow.timezone"));
+        ZoneId zone = SeasonalZone.zoneFor(plugin.getConfig().getString("seasonal-snow.timezone"));
         return isChristmasDay(LocalDate.now(zone));
     }
 
     /** Christmas Eve or Christmas Day. */
     static boolean isChristmasDay(LocalDate date) {
         return date.getMonthValue() == 12 && (date.getDayOfMonth() == 24 || date.getDayOfMonth() == 25);
-    }
-
-    /** The configured zone, or Sydney when it is missing, blank or not a real zone. */
-    static ZoneId zoneFor(String id) {
-        if (id == null || id.isBlank()) return DEFAULT_ZONE;
-        try {
-            return ZoneId.of(id.trim());
-        } catch (DateTimeException e) {
-            return DEFAULT_ZONE;
-        }
     }
 }

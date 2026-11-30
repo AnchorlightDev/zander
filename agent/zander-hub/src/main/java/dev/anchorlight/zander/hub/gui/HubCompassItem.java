@@ -23,7 +23,9 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import dev.anchorlight.zander.hub.ConfigurationManager;
 import dev.anchorlight.zander.hub.ZanderHubMain;
+import dev.anchorlight.zander.hub.bridge.BridgeClient;
 import dev.anchorlight.zander.hub.bridge.BridgeMessage;
+import dev.anchorlight.zander.hub.bridge.ConnectFeedback;
 import dev.anchorlight.zander.hub.configs.CompassConfig.CompassServerEntry;
 import dev.anchorlight.zander.hub.items.NavigationCompassItem;
 
@@ -33,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class HubCompassItem implements Listener {
     private static final NamespacedKey SERVER_ID_KEY = new NamespacedKey(ZanderHubMain.plugin, "compass_server_id");
@@ -40,6 +43,12 @@ public class HubCompassItem implements Listener {
 
     private final Map<UUID, Boolean> pendingConnect = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastOpenAttempt = new ConcurrentHashMap<>();
+    private final AtomicBoolean warnedTooManyServers = new AtomicBoolean();
+
+    /// Whether `compass.enabled` is on; when off the compass is neither given nor opens.
+    public static boolean isEnabled() {
+        return ZanderHubMain.plugin.getConfig().getBoolean("compass.enabled", true);
+    }
 
     private static class CompassInventoryHolder implements InventoryHolder {
         private Inventory inventory;
@@ -57,7 +66,7 @@ public class HubCompassItem implements Listener {
         }
 
         Player player = event.getPlayer();
-        if (!NavigationCompassItem.isNavigationCompass(player.getInventory().getItemInMainHand())) {
+        if (!isEnabled() || !NavigationCompassItem.isNavigationCompass(player.getInventory().getItemInMainHand())) {
             return;
         }
 
@@ -84,24 +93,49 @@ public class HubCompassItem implements Listener {
     }
 
     public void openCompassGui(Player player) {
+        if (!isEnabled()) {
+            return;
+        }
+        // Checked before opening anything: the bridge is null while the plugin is disabled.
+        BridgeClient bridge = ZanderHubMain.bridgeClient;
+        if (bridge == null) {
+            player.sendMessage(ConnectFeedback.bridgeUnavailable());
+            return;
+        }
+
+        List<CompassServerEntry> servers = menuServers();
         CompassInventoryHolder holder = new CompassInventoryHolder();
         String title = ZanderHubMain.plugin.getConfig().getString("compass.title", "<dark_aqua>Server Selector</dark_aqua>");
-        Inventory inventory = Bukkit.createInventory(holder, 9, MM.deserialize(title));
+        Inventory inventory = Bukkit.createInventory(holder, CompassMenuSize.forEntries(servers.size()), MM.deserialize(title));
         holder.inventory = inventory;
-        renderLoading(inventory, ConfigurationManager.getCompass().getServers());
+        renderLoading(inventory, servers);
         player.openInventory(inventory);
 
-        ZanderHubMain.bridgeClient.requestServerList(player)
+        bridge.requestServerList(player)
                 .whenComplete((response, error) -> Bukkit.getScheduler().runTask(ZanderHubMain.plugin, () -> {
                     if (!player.isOnline() || player.getOpenInventory().getTopInventory().getHolder() != holder) {
                         return; // player closed/changed inventory, or went offline, before the response arrived
                     }
                     if (error != null || response == null) {
-                        renderUnavailable(inventory, ConfigurationManager.getCompass().getServers());
+                        renderUnavailable(inventory, servers);
                         return;
                     }
-                    renderServers(inventory, ConfigurationManager.getCompass().getServers(), response);
+                    renderServers(inventory, servers, response);
                 }));
+    }
+
+    /// The configured servers, capped to the largest inventory (warned about once).
+    private List<CompassServerEntry> menuServers() {
+        List<CompassServerEntry> configured = ConfigurationManager.getCompass().getServers();
+        if (configured.size() <= CompassMenuSize.MAX_SLOTS) {
+            return configured;
+        }
+        if (warnedTooManyServers.compareAndSet(false, true)) {
+            ZanderHubMain.plugin.getLogger().warning("compass.servers has " + configured.size()
+                    + " entries but the selector holds " + CompassMenuSize.MAX_SLOTS + "; only the first "
+                    + CompassMenuSize.MAX_SLOTS + " are shown.");
+        }
+        return configured.subList(0, CompassMenuSize.MAX_SLOTS);
     }
 
     private void renderLoading(Inventory inventory, List<CompassServerEntry> configured) {
@@ -234,25 +268,24 @@ public class HubCompassItem implements Listener {
         }
 
         player.closeInventory();
-        ZanderHubMain.bridgeClient.sendConnectRequest(player, "", serverId)
+        BridgeClient bridge = ZanderHubMain.bridgeClient;
+        if (bridge == null) {
+            pendingConnect.remove(playerId);
+            player.sendMessage(ConnectFeedback.bridgeUnavailable());
+            return;
+        }
+        bridge.sendConnectRequest(player, "", serverId)
                 .whenComplete((response, error) -> Bukkit.getScheduler().runTask(ZanderHubMain.plugin, () -> {
                     pendingConnect.remove(playerId);
                     if (!player.isOnline()) {
                         return;
                     }
+                    ConnectFeedback.Messages messages = ConnectFeedback.from(ZanderHubMain.plugin.getConfig());
                     if (error != null) {
-                        player.sendMessage(MM.deserialize("<red>Failed to connect, please try again.</red>"));
+                        player.sendMessage(ConnectFeedback.noResponse(messages));
                         return;
                     }
-                    switch (response) {
-                        case BridgeMessage.ConnectStarted ignored ->
-                                player.sendMessage(MM.deserialize("<yellow>Connecting you now...</yellow>"));
-                        case BridgeMessage.ConnectDenied denied ->
-                                player.sendMessage(MM.deserialize("<red>" + denied.reason() + "</red>"));
-                        case BridgeMessage.ConnectFailed failed ->
-                                player.sendMessage(MM.deserialize("<red>" + failed.reason() + "</red>"));
-                        default -> { }
-                    }
+                    ConnectFeedback.forResponse(messages, response).ifPresent(player::sendMessage);
                 }));
     }
 

@@ -18,7 +18,6 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayDeque;
@@ -91,11 +90,13 @@ public class SeasonalSnow implements Listener {
         }
         if (months.isEmpty()) months.add(12);
 
-        try {
-            zone = ZoneId.of(c.getString("timezone", "Australia/Sydney"));
-        } catch (DateTimeException e) {
-            plugin.getLogger().warning("[SeasonalSnow] Invalid timezone, using the server's.");
-            zone = ZoneId.systemDefault();
+        // Same resolution as the Christmas greeting, so a bad value cannot put the two on
+        // different calendars (this used to fall back to the host's zone instead of Sydney).
+        String configuredZone = c.getString("timezone", SeasonalZone.DEFAULT_ZONE.getId());
+        zone = SeasonalZone.zoneFor(configuredZone);
+        if (configuredZone != null && !configuredZone.isBlank() && SeasonalZone.parse(configuredZone).isEmpty()) {
+            plugin.getLogger().warning("[SeasonalSnow] Invalid timezone '" + configuredZone + "', using "
+                    + SeasonalZone.DEFAULT_ZONE.getId() + ".");
         }
 
         worldName = c.getString("world", plugin.getConfig().getString("hub.world", "world"));

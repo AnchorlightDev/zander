@@ -48,8 +48,27 @@ public class PlayerEvents implements Listener {
         }
     }
 
+    /**
+     * Whether the player already carries a tagged item somewhere other than
+     * {@code slot}. A player who moved their book out of its slot used to get
+     * another one on every join.
+     */
+    private boolean hasTaggedItemElsewhere(Player player, NamespacedKey key, int slot) {
+        ItemStack[] contents = player.getInventory().getContents();
+        for (int i = 0; i < contents.length; i++) {
+            if (i == slot) continue;
+            ItemStack item = contents[i];
+            if (item == null || !item.hasItemMeta()) continue;
+            if (item.getItemMeta().getPersistentDataContainer().has(key, PersistentDataType.BYTE)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void givePolicyBook(Player player) {
         int slot = plugin.getConfig().getInt("policy-book.slot", 8);
+        if (hasTaggedItemElsewhere(player, policyBookKey, slot)) return;
         ItemStack currentItem = player.getInventory().getItem(slot);
 
         // Only overwrite if slot is empty or already has our policy book
@@ -72,6 +91,7 @@ public class PlayerEvents implements Listener {
 
     private void giveSocialPaper(Player player) {
         int slot = plugin.getConfig().getInt("social-paper.slot", 7);
+        if (hasTaggedItemElsewhere(player, socialPaperKey, slot)) return;
         ItemStack currentItem = player.getInventory().getItem(slot);
 
         if (currentItem != null && currentItem.getType() != Material.AIR) {

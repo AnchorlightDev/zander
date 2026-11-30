@@ -1,5 +1,6 @@
 package dev.anchorlight.zander.hub.events;
 
+import dev.anchorlight.zander.hub.seasonal.SeasonalZone;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -23,19 +24,21 @@ class HubPlayerJoinChristmasTest {
 
     @Test
     void usesConfiguredZoneAndFallsBackToSydney() {
-        assertEquals(ZoneId.of("Europe/London"), HubPlayerJoinChristmas.zoneFor("Europe/London"));
-        assertEquals(ZoneId.of("Europe/London"), HubPlayerJoinChristmas.zoneFor(" Europe/London "));
-        assertEquals(HubPlayerJoinChristmas.DEFAULT_ZONE, HubPlayerJoinChristmas.zoneFor(null));
-        assertEquals(HubPlayerJoinChristmas.DEFAULT_ZONE, HubPlayerJoinChristmas.zoneFor(""));
-        assertEquals(HubPlayerJoinChristmas.DEFAULT_ZONE, HubPlayerJoinChristmas.zoneFor("Not/AZone"));
-        assertEquals(ZoneId.of("Australia/Sydney"), HubPlayerJoinChristmas.DEFAULT_ZONE);
+        assertEquals(ZoneId.of("Europe/London"), SeasonalZone.zoneFor("Europe/London"));
+        assertEquals(ZoneId.of("Europe/London"), SeasonalZone.zoneFor(" Europe/London "));
+        assertEquals(SeasonalZone.DEFAULT_ZONE, SeasonalZone.zoneFor(null));
+        assertEquals(SeasonalZone.DEFAULT_ZONE, SeasonalZone.zoneFor(""));
+        assertEquals(SeasonalZone.DEFAULT_ZONE, SeasonalZone.zoneFor("Not/AZone"));
+        assertEquals(ZoneId.of("Australia/Sydney"), SeasonalZone.DEFAULT_ZONE);
+        assertTrue(SeasonalZone.parse("Not/AZone").isEmpty());
+        assertTrue(SeasonalZone.parse("  ").isEmpty());
     }
 
     @Test
     void sydneyReachesChristmasBeforeAUtcHost() {
         // 23 Dec 14:00 UTC is already 24 Dec 01:00 in Sydney (AEDT, UTC+11).
         Instant moment = Instant.parse("2026-12-23T14:00:00Z");
-        LocalDate sydney = LocalDate.ofInstant(moment, HubPlayerJoinChristmas.zoneFor("Australia/Sydney"));
+        LocalDate sydney = LocalDate.ofInstant(moment, SeasonalZone.zoneFor("Australia/Sydney"));
         LocalDate utc = LocalDate.ofInstant(moment, ZoneId.of("UTC"));
         assertTrue(HubPlayerJoinChristmas.isChristmasDay(sydney));
         assertFalse(HubPlayerJoinChristmas.isChristmasDay(utc));
