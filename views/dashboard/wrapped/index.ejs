@@ -69,7 +69,8 @@
       <form method="post" action="/dashboard/wrapped/preview" target="_blank">
         <div class="mb-2 position-relative">
           <input class="form-control form-control-sm" id="wrappedPreviewUser" name="username" required
-                 value="<%= me %>" placeholder="Start typing a username" autocomplete="off">
+                 value="<%= me %>" placeholder="Start typing a username" autocomplete="off"
+                 data-autocomplete-results="#wrappedPreviewSuggest">
           <div id="wrappedPreviewSuggest" class="list-group position-absolute w-100 shadow-sm"
                style="z-index:1050; display:none; max-height:260px; overflow:auto;"></div>
         </div>
@@ -203,6 +204,7 @@
   </table>
 </div></div></div>
 
+<script src="/js/userAutocomplete.js"></script>
 <script>
 (function () {
   var input = document.getElementById('wrappedPreviewUser');

@@ -599,7 +599,7 @@
         remove.type = "button";
         remove.className = "btn btn-sm btn-danger position-absolute top-0 end-0 py-0 px-1";
         remove.setAttribute("data-remove", String(index));
-        remove.setAttribute("aria-label", "Remove image");
+        remove.setAttribute("aria-label", "Remove image " + (index + 1));
         remove.innerHTML = "&times;";
         wrap.appendChild(img);
         wrap.appendChild(remove);
@@ -612,9 +612,15 @@
       var index = event.target.getAttribute("data-remove");
       if (index === null) return;
       var list = read();
-      list.splice(parseInt(index, 10), 1);
+      var removedAt = parseInt(index, 10);
+      list.splice(removedAt, 1);
       write(list);
       if (status) status.textContent = "";
+      // The previews are rebuilt, so focus would fall to the page. Keep it on
+      // the previous image's remove button, else the next one, else the picker.
+      var buttons = previews.querySelectorAll("[data-remove]");
+      var next = buttons[Math.max(0, removedAt - 1)] || (input.disabled ? null : input);
+      if (next) next.focus();
     });
 
     input.addEventListener("change", function () {

@@ -94,6 +94,8 @@
 		</div>
 
 	</div>
+	<%# The copy buttons only swap an icon on success; this announces it. %>
+	<div class="visually-hidden" id="copyAddressStatus" role="status" aria-live="polite"></div>
 </section>
 
 <% if (config.discord && config.discord.guildId) { %>
@@ -163,7 +165,12 @@ document.querySelectorAll('.js-copy-address').forEach(function (btn) {
 		var done = function () {
 			var original = btn.innerHTML;
 			btn.innerHTML = '<i class="fas fa-check"></i>';
-			setTimeout(function () { btn.innerHTML = original; }, 1500);
+			var status = document.getElementById('copyAddressStatus');
+			if (status) status.textContent = 'Copied';
+			setTimeout(function () {
+				btn.innerHTML = original;
+				if (status) status.textContent = '';
+			}, 1500);
 		};
 
 		if (navigator.clipboard && window.isSecureContext) {

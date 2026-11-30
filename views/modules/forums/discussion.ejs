@@ -321,7 +321,8 @@
                                   <p class="small text-muted mb-2">Cast your vote<% if (poll.allowMultiple) { %> — multiple choices allowed<% } %>:</p>
                                   <div class="forums-poll-pic-vote-grid">
                                     <% poll.options.forEach(function(opt) { %>
-                                      <label class="forums-poll-pic-vote-card" for="voteOpt-<%= opt.optionId %>">
+                                      <div class="forums-poll-pic-vote-item">
+                                        <label class="forums-poll-pic-vote-card" for="voteOpt-<%= opt.optionId %>">
                                         <input class="forums-poll-pic-vote-input"
                                                type="<%= poll.allowMultiple ? 'checkbox' : 'radio' %>"
                                                name="optionId" value="<%= opt.optionId %>"
@@ -329,7 +330,6 @@
                                         <div class="forums-poll-pic-img-wrap">
                                           <% if (opt.imageUrl) { %>
                                             <img src="<%= opt.imageUrl %>" alt="<%= opt.label %>" class="forums-poll-pic-img">
-                                            <button type="button" class="forums-poll-pic-enlarge" data-img-src="<%= opt.imageUrl %>" data-img-alt="<%= opt.label %>" data-bs-toggle="modal" data-bs-target="#pollImageModal" title="Enlarge image" onclick="event.preventDefault();event.stopPropagation();"><i class="fa-solid fa-expand"></i></button>
                                           <% } else { %>
                                             <div class="forums-poll-pic-img-placeholder"><i class="fa-regular fa-image"></i></div>
                                           <% } %>
@@ -337,6 +337,11 @@
                                         </div>
                                         <div class="forums-poll-pic-vote-label"><%= opt.label %></div>
                                       </label>
+                                      <% if (opt.imageUrl) { %>
+                                        <%# A sibling of the label, not inside it: a button nested in the vote label is interactive inside interactive. %>
+                                        <button type="button" class="forums-poll-pic-enlarge" data-img-src="<%= opt.imageUrl %>" data-img-alt="<%= opt.label %>" data-bs-toggle="modal" data-bs-target="#pollImageModal" title="Enlarge image" aria-label="Enlarge image: <%= opt.label %>"><i class="fa-solid fa-expand"></i></button>
+                                      <% } %>
+                                      </div>
                                     <% }); %>
                                   </div>
                                 <% } else { %>
@@ -363,7 +368,8 @@
                                   <p class="small text-muted mb-2">Change your vote<% if (poll.allowMultiple) { %> — multiple choices allowed<% } %>:</p>
                                   <div class="forums-poll-pic-vote-grid">
                                     <% poll.options.forEach(function(opt) { %>
-                                      <label class="forums-poll-pic-vote-card" for="changeOpt-<%= opt.optionId %>">
+                                      <div class="forums-poll-pic-vote-item">
+                                        <label class="forums-poll-pic-vote-card" for="changeOpt-<%= opt.optionId %>">
                                         <input class="forums-poll-pic-vote-input"
                                                type="<%= poll.allowMultiple ? 'checkbox' : 'radio' %>"
                                                name="optionId" value="<%= opt.optionId %>"
@@ -372,7 +378,6 @@
                                         <div class="forums-poll-pic-img-wrap">
                                           <% if (opt.imageUrl) { %>
                                             <img src="<%= opt.imageUrl %>" alt="<%= opt.label %>" class="forums-poll-pic-img">
-                                            <button type="button" class="forums-poll-pic-enlarge" data-img-src="<%= opt.imageUrl %>" data-img-alt="<%= opt.label %>" data-bs-toggle="modal" data-bs-target="#pollImageModal" title="Enlarge image" onclick="event.preventDefault();event.stopPropagation();"><i class="fa-solid fa-expand"></i></button>
                                           <% } else { %>
                                             <div class="forums-poll-pic-img-placeholder"><i class="fa-regular fa-image"></i></div>
                                           <% } %>
@@ -380,6 +385,11 @@
                                         </div>
                                         <div class="forums-poll-pic-vote-label"><%= opt.label %></div>
                                       </label>
+                                      <% if (opt.imageUrl) { %>
+                                        <%# A sibling of the label, not inside it: a button nested in the vote label is interactive inside interactive. %>
+                                        <button type="button" class="forums-poll-pic-enlarge" data-img-src="<%= opt.imageUrl %>" data-img-alt="<%= opt.label %>" data-bs-toggle="modal" data-bs-target="#pollImageModal" title="Enlarge image" aria-label="Enlarge image: <%= opt.label %>"><i class="fa-solid fa-expand"></i></button>
+                                      <% } %>
+                                      </div>
                                     <% }); %>
                                   </div>
                                 <% } else { %>
@@ -869,6 +879,19 @@
   })();
 </script>
 
+<style>
+  /* Picture-poll vote cards: the enlarge button sits beside the vote label
+     (not inside it), positioned over the card's image as before. The 2px
+     offset matches the card border so it lands where it used to. */
+  .forums-poll-pic-vote-item { position: relative; }
+  .forums-poll-pic-vote-item > .forums-poll-pic-enlarge { top: calc(0.4rem + 2px); left: calc(0.4rem + 2px); }
+  .forums-poll-pic-vote-item:hover > .forums-poll-pic-enlarge,
+  .forums-poll-pic-vote-item:focus-within > .forums-poll-pic-enlarge { opacity: 1; }
+  /* Reaction picker options carry .dropdown-item (for Bootstrap arrow-key
+     navigation); keep them as centred emoji tiles. */
+  .forums-reaction-menu .dropdown-item.forums-reaction-option { width: auto; padding: 0.25rem; border-radius: 6px; text-align: center; white-space: normal; }
+</style>
+
 <!-- Poll Image Enlarge Modal -->
 <div class="modal fade" id="pollImageModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -900,12 +923,19 @@
   function render(container, reactions) {
     var list = container.querySelector('.forums-reactions-list');
     var canReact = container.getAttribute('data-can-react') === '1';
+    // Rebuilding the list drops focus; remember which reaction had it so the
+    // same emoji's new button can take it back.
+    var active = document.activeElement;
+    var focusEmoji = (active && list.contains(active)) ? active.getAttribute('data-emoji') : null;
+    var focusTarget = null;
     while (list.firstChild) list.removeChild(list.firstChild);
     reactions.forEach(function (r) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'forums-reaction' + (r.reacted ? ' is-mine' : '');
+      btn.setAttribute('aria-pressed', r.reacted ? 'true' : 'false');
       btn.setAttribute('data-emoji', r.emoji.key);
+      if (focusEmoji !== null && r.emoji.key === focusEmoji) focusTarget = btn;
       btn.title = (r.users || []).join(', ');
       if (!canReact) btn.disabled = true;
       if (r.emoji.type === 'custom') {
@@ -926,6 +956,11 @@
       btn.appendChild(count);
       list.appendChild(btn);
     });
+    if (focusEmoji !== null) {
+      // The reaction may have gone (last un-react): fall back to the add button.
+      var fallback = focusTarget || list.querySelector('.forums-reaction') || container.querySelector('.forums-reaction-add');
+      if (fallback) fallback.focus();
+    }
   }
 
   function toggle(container, emoji) {

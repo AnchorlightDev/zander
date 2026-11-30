@@ -26,11 +26,11 @@
 
       <!-- Stepper -->
       <ol class="wiz-steps list-unstyled d-flex flex-wrap gap-2 mb-4" id="wiz-steps">
-        <li class="wiz-step active" data-step="1"><span class="wiz-num">1</span> Message</li>
-        <li class="wiz-step" data-step="2"><span class="wiz-num">2</span> Platforms</li>
-        <li class="wiz-step" data-step="3"><span class="wiz-num">3</span> Per-platform</li>
-        <li class="wiz-step" data-step="4"><span class="wiz-num">4</span> Schedule</li>
-        <li class="wiz-step" data-step="5"><span class="wiz-num">5</span> Review</li>
+        <li class="wiz-step active" data-step="1" aria-current="step"><button type="button" class="wiz-step-btn" disabled><span class="wiz-num">1</span> Message</button></li>
+        <li class="wiz-step" data-step="2"><button type="button" class="wiz-step-btn" disabled><span class="wiz-num">2</span> Platforms</button></li>
+        <li class="wiz-step" data-step="3"><button type="button" class="wiz-step-btn" disabled><span class="wiz-num">3</span> Per-platform</button></li>
+        <li class="wiz-step" data-step="4"><button type="button" class="wiz-step-btn" disabled><span class="wiz-num">4</span> Schedule</button></li>
+        <li class="wiz-step" data-step="5"><button type="button" class="wiz-step-btn" disabled><span class="wiz-num">5</span> Review</button></li>
       </ol>
 
       <form id="wizard-form" method="post" action="/dashboard/announcements/save">
@@ -122,6 +122,10 @@
 .wiz-steps .wiz-step { padding:6px 12px; border-radius:20px; background:#eee; color:#666; font-size:13px; }
 .wiz-steps .wiz-step.active { background:#2271b1; color:#fff; }
 .wiz-steps .wiz-step.done { background:#c5e5c8; color:#13611b; }
+/* Completed steps are real buttons (keyboard can jump back); they keep the pill look. */
+.wiz-step-btn { appearance:none; background:none; border:0; padding:0; margin:0; color:inherit; font:inherit; line-height:inherit; }
+.wiz-step-btn:not(:disabled) { cursor:pointer; }
+.wiz-step-btn:focus-visible { outline:2px solid #2271b1; outline-offset:4px; border-radius:20px; }
 .wiz-num { display:inline-block; width:18px; height:18px; line-height:18px; text-align:center; border-radius:50%; background:rgba(0,0,0,.15); font-size:11px; margin-right:4px; }
 .mc-toolbar { display:flex; flex-wrap:wrap; gap:3px; align-items:center; }
 .mc-code-btn { min-width:26px; height:24px; padding:0 5px; border:1px solid #ccc; border-radius:3px; cursor:pointer; font-size:11px; font-family:monospace; line-height:22px; background:#eee; color:#000; }
@@ -499,6 +503,9 @@
       const s = Number(li.dataset.step);
       li.classList.toggle('active', s === n);
       li.classList.toggle('done', s < n);
+      if (s === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+      const btn = li.querySelector('.wiz-step-btn');
+      if (btn) btn.disabled = !(s < n);
     });
     $('wiz-back').disabled = n === 1;
     $('wiz-next').classList.toggle('d-none', n === 5);
@@ -552,7 +559,18 @@
     });
     document.querySelectorAll('.wiz-step').forEach((li) => li.addEventListener('click', () => {
       const target = Number(li.dataset.step);
-      if (target < step) { if (step === 3) readAllPanes(); showStep(target); }
+      if (target < step) {
+        const hadFocus = li.contains(document.activeElement);
+        if (step === 3) readAllPanes();
+        showStep(target);
+        // The pressed step button is now disabled (current step), so hand focus
+        // to the first control of the step that was opened.
+        if (hadFocus) {
+          const pnl = document.querySelector('.wiz-panel[data-step="' + target + '"]');
+          const first = pnl && pnl.querySelector('input:not([type=hidden]):not(:disabled), textarea, select, button:not(:disabled), [tabindex]:not([tabindex="-1"])');
+          if (first) first.focus();
+        }
+      }
     }));
     showStep(1);
   }

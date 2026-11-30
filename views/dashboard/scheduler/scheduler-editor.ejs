@@ -181,9 +181,19 @@
     return `<div class="mb-2"><label class="form-label small">${def.label}</label>${input}${phBtns}</div>`;
   }
 
-  function render() {
+  // render() rebuilds the list, which drops keyboard focus. Put it back on the
+  // given control of the given action (falling back to its other buttons),
+  // or on the Add button when the list is empty.
+  function restoreFocus(focus) {
+    const box = document.querySelector(`#action-list [data-idx="${focus.idx}"]`);
+    const target = box && (focus.classes || []).map((c) => box.querySelector("." + c + ":not(:disabled)")).find(Boolean);
+    const fallback = $("btn-add-action");
+    if (target) target.focus(); else if (fallback) fallback.focus();
+  }
+
+  function render(focus) {
     const wrap = $("action-list");
-    if (!actionsState.length) { wrap.innerHTML = '<div class="text-muted small">No actions yet. Add one above.</div>'; return; }
+    if (!actionsState.length) { wrap.innerHTML = '<div class="text-muted small">No actions yet. Add one above.</div>'; if (focus) restoreFocus(focus); return; }
     wrap.innerHTML = actionsState.map((a, idx) => {
       const defs = ACTION_DEFS[a.actionType] || [];
       const fields = defs.map((d) => fieldInput(a.actionType, idx, d, a.payload[d.k])).join("");
@@ -191,9 +201,9 @@
         <div class="d-flex justify-content-between align-items-center mb-2">
           <strong>${idx + 1}. ${a.actionType}</strong>
           <div>
-            <button type="button" class="btn btn-sm btn-outline-secondary act-up" ${idx === 0 ? "disabled" : ""}><i class="fas fa-arrow-up"></i></button>
-            <button type="button" class="btn btn-sm btn-outline-secondary act-down" ${idx === actionsState.length - 1 ? "disabled" : ""}><i class="fas fa-arrow-down"></i></button>
-            <button type="button" class="btn btn-sm btn-outline-danger act-del"><i class="fas fa-trash"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary act-up" aria-label="Move up" ${idx === 0 ? "disabled" : ""}><i class="fas fa-arrow-up" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary act-down" aria-label="Move down" ${idx === actionsState.length - 1 ? "disabled" : ""}><i class="fas fa-arrow-down" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-danger act-del" aria-label="Remove"><i class="fas fa-trash" aria-hidden="true"></i></button>
           </div>
         </div>
         ${fields}
@@ -203,10 +213,11 @@
 
     wrap.querySelectorAll(".act-field").forEach((el) => el.addEventListener(el.multiple ? "change" : "input", () => { const idx = +el.closest("[data-idx]").dataset.idx; actionsState[idx].payload[el.dataset.k] = fieldValue(el); }));
     wrap.querySelectorAll(".act-coe").forEach((el) => el.addEventListener("change", () => { const idx = +el.closest("[data-idx]").dataset.idx; actionsState[idx].continueOnError = el.checked; }));
-    wrap.querySelectorAll(".act-del").forEach((b) => b.addEventListener("click", () => { readFields(); const idx = +b.closest("[data-idx]").dataset.idx; actionsState.splice(idx, 1); render(); }));
-    wrap.querySelectorAll(".act-up").forEach((b) => b.addEventListener("click", () => { readFields(); const idx = +b.closest("[data-idx]").dataset.idx; [actionsState[idx - 1], actionsState[idx]] = [actionsState[idx], actionsState[idx - 1]]; render(); }));
-    wrap.querySelectorAll(".act-down").forEach((b) => b.addEventListener("click", () => { readFields(); const idx = +b.closest("[data-idx]").dataset.idx; [actionsState[idx + 1], actionsState[idx]] = [actionsState[idx], actionsState[idx + 1]]; render(); }));
+    wrap.querySelectorAll(".act-del").forEach((b) => b.addEventListener("click", () => { readFields(); const idx = +b.closest("[data-idx]").dataset.idx; actionsState.splice(idx, 1); render({ idx: Math.max(0, idx - 1), classes: ["act-del"] }); }));
+    wrap.querySelectorAll(".act-up").forEach((b) => b.addEventListener("click", () => { readFields(); const idx = +b.closest("[data-idx]").dataset.idx; [actionsState[idx - 1], actionsState[idx]] = [actionsState[idx], actionsState[idx - 1]]; render({ idx: idx - 1, classes: ["act-up", "act-down"] }); }));
+    wrap.querySelectorAll(".act-down").forEach((b) => b.addEventListener("click", () => { readFields(); const idx = +b.closest("[data-idx]").dataset.idx; [actionsState[idx + 1], actionsState[idx]] = [actionsState[idx], actionsState[idx + 1]]; render({ idx: idx + 1, classes: ["act-down", "act-up"] }); }));
     wrap.querySelectorAll(".ph-ins").forEach((b) => b.addEventListener("click", () => { const el = document.getElementById(b.dataset.target); const s = el.selectionStart ?? el.value.length; el.value = el.value.slice(0, s) + b.textContent + el.value.slice(el.selectionEnd ?? s); el.dispatchEvent(new Event("input")); el.focus(); }));
+    if (focus) restoreFocus(focus);
   }
 
   function fieldValue(el) {

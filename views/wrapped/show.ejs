@@ -82,8 +82,14 @@
   @keyframes fill { to { width: 100%; } }
 
   /* tap zones */
-  .zone { position: fixed; top: 0; bottom: 0; width: 34%; z-index: 4; }
+  .zone { position: fixed; top: 0; bottom: 0; width: 34%; z-index: 4;
+    appearance: none; -webkit-appearance: none; background: none; border: 0; padding: 0; margin: 0;
+    color: inherit; font: inherit; cursor: pointer; }
+  .zone:focus { outline: none; }
+  .zone:focus-visible { outline: 2px solid var(--gold); outline-offset: -6px; }
   .zone.left { left: 0; } .zone.right { right: 0; width: 66%; }
+  .chip[aria-pressed="true"]#pause { background: var(--gold); color: #241a00; }
+  .chip:focus-visible, #loading:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
   #hud { position: fixed; bottom: 14px; left: 0; right: 0; display: flex; justify-content: center; gap: 10px; z-index: 6; }
   .chip { font: inherit; cursor: pointer; border: 0; border-radius: 999px; padding: 9px 16px;
@@ -115,7 +121,7 @@
 </style>
 </head>
 <body>
-  <div id="loading">
+  <div id="loading" role="button" tabindex="0" aria-label="Preparing your Wrapped, press Enter to skip">
     <img class="lg" src="/images/siteLogo.png" alt="" onerror="this.remove()" />
     <div class="spin"></div>
     <div class="msg">Preparing your Wrapped…</div>
@@ -131,9 +137,10 @@
   <% } %>
   <div id="bars"></div>
   <div id="stage"></div>
-  <div class="zone left"  id="zprev"></div>
-  <div class="zone right" id="znext"></div>
+  <button type="button" class="zone left"  id="zprev" aria-label="Previous slide"></button>
+  <button type="button" class="zone right" id="znext" aria-label="Next slide"></button>
   <div id="hud">
+    <button class="chip" id="pause" type="button" aria-pressed="false">Pause</button>
     <button class="chip" id="sound" type="button" aria-pressed="true">Sound: on</button>
     <% if (typeof cardBase !== 'undefined' && cardBase) { %><button class="chip" id="saveslide" type="button">Save slide</button><% } %>
     <% if (!shared) { %><a class="chip" href="/">Exit</a><% } %>
@@ -323,19 +330,51 @@
     }
     var dur = slides[idx].dur || 5000;
     segs[idx].style.setProperty("--dur", dur + "ms");
+    for (var j = 0; j < segs.length; j++) {
+      if (segs[j].firstChild) segs[j].firstChild.style.animationPlayState = (j === idx && paused) ? "paused" : "";
+    }
     applySlideBg(idx);
     sting(slides[idx].mood);
     setMusicMood(slides[idx].mood);
     clearTimeout(timer);
-    if (idx < slides.length - 1) timer = setTimeout(function () { show(idx + 1); }, dur);
+    remaining = dur;
+    schedule();
   }
+  // Auto-advance, with a pause toggle so keyboard and screen reader users can
+  // stop the slides moving on before they have read them.
+  var paused = false, remaining = 0, startedAt = 0;
+  function schedule() {
+    clearTimeout(timer);
+    startedAt = Date.now();
+    if (!paused && idx < slides.length - 1) timer = setTimeout(function () { show(idx + 1); }, remaining);
+  }
+  var pauseBtn = document.getElementById("pause");
+  function setPaused(p) {
+    if (p === paused) return;
+    if (p) {
+      clearTimeout(timer);
+      remaining = Math.max(0, remaining - (Date.now() - startedAt));
+    }
+    paused = p;
+    pauseBtn.setAttribute("aria-pressed", String(paused));
+    var seg = bars.children[idx];
+    if (seg && seg.firstChild) seg.firstChild.style.animationPlayState = paused ? "paused" : "";
+    if (!paused) schedule();
+  }
+  pauseBtn.addEventListener("click", function () { setPaused(!paused); });
+
   function next() { if (idx < slides.length - 1) show(idx + 1); }
   function prev() { show(idx - 1); }
 
   document.getElementById("znext").addEventListener("click", next);
   document.getElementById("zprev").addEventListener("click", prev);
   document.addEventListener("keydown", function (e) {
-    if (e.key === "ArrowRight" || e.key === " ") next();
+    var t = e.target;
+    // Leave typing and native widget keys alone.
+    if (t && t.closest && t.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+    // Space on a focused button or link activates that control, not "next slide".
+    if (e.key === " " && t && t.closest && t.closest('button, a, [role="button"]')) return;
+    if (e.key === "ArrowRight" || e.key === " ") { if (e.key === " ") e.preventDefault(); next(); }
     if (e.key === "ArrowLeft") prev();
   });
 
@@ -745,7 +784,12 @@
     var finish = function () { if (started) return; started = true; begin(); };
 
     var ld = document.getElementById("loading");
-    if (ld) ld.addEventListener("click", finish); // tap to skip the wait
+    if (ld) {
+      ld.addEventListener("click", finish); // tap to skip the wait
+      ld.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); finish(); }
+      });
+    }
 
     // Rasterise the summary image up-front so the button works in one tap.
     if (CARD_URL) getCard(CARD_URL, 1080, 1920);

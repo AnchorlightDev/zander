@@ -201,6 +201,7 @@
                     placeholder="e.g. Notch"
                     maxlength="16"
                     autocomplete="off"
+                    data-autocomplete-results="#giftSuggestions"
                   >
                 </div>
                 <div id="giftSuggestions" class="list-group mt-1 mb-2"></div>
@@ -373,5 +374,6 @@
   }, 200);
 })();
 </script>
+<script src="/js/userAutocomplete.js"></script>
 
 <%- include("../../modules/footer.ejs") %>

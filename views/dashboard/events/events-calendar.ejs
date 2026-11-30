@@ -106,6 +106,9 @@ document.addEventListener('DOMContentLoaded', function () {
                         allDay,
                         color: STATUS_COLORS[ev.status] || '#6c757d',
                         textColor: ['pending_review', 'approved', 'archived'].includes(ev.status) ? '#000' : '#fff',
+                        // A url makes FullCalendar render each event as a real
+                        // link, so it is reachable with Tab and opens with Enter.
+                        url: `/dashboard/events/view?eventId=${encodeURIComponent(ev.eventId)}`,
                         extendedProps: { status: ev.status, eventId: ev.eventId },
                     };
                 });
@@ -113,10 +116,6 @@ document.addEventListener('DOMContentLoaded', function () {
             } catch (err) {
                 failureCallback(err);
             }
-        },
-        eventClick: function (info) {
-            const eventId = info.event.extendedProps.eventId;
-            window.location.href = `/dashboard/events/view?eventId=${eventId}`;
         },
         eventDidMount: function (info) {
             info.el.title = `${info.event.title} [${info.event.extendedProps.status}]`;

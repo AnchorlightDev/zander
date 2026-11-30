@@ -8,6 +8,7 @@
     <% postReactions.forEach(function (r) { %>
       <button type="button"
               class="forums-reaction<%= r.reacted ? ' is-mine' : '' %>"
+              aria-pressed="<%= r.reacted ? 'true' : 'false' %>"
               data-emoji="<%= r.emoji.key %>"
               title="<%= r.users.join(', ') %>"
               <%= canReact ? '' : 'disabled' %>>
@@ -27,7 +28,7 @@
       </button>
       <div class="dropdown-menu forums-reaction-menu">
         <% reactionPalette.forEach(function (emoji) { %>
-          <button type="button" class="forums-reaction-option" data-emoji="<%= emoji %>"><%= emoji %></button>
+          <button type="button" class="dropdown-item forums-reaction-option" data-emoji="<%= emoji %>"><%= emoji %></button>
         <% }); %>
       </div>
     </div>

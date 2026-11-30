@@ -422,9 +422,9 @@
           '<select class="form-select f-type">' + typeOptionsHtml(type) + '</select>' +
         '</div>' +
         '<div class="mb-2 col-md-3 d-flex gap-1 justify-content-end">' +
-          '<button type="button" class="btn btn-sm btn-light f-up" title="Move up">&uarr;</button>' +
-          '<button type="button" class="btn btn-sm btn-light f-down" title="Move down">&darr;</button>' +
-          '<button type="button" class="btn btn-sm btn-danger f-remove" title="Remove">&times;</button>' +
+          '<button type="button" class="btn btn-sm btn-light f-up" title="Move up" aria-label="Move up">&uarr;</button>' +
+          '<button type="button" class="btn btn-sm btn-light f-down" title="Move down" aria-label="Move down">&darr;</button>' +
+          '<button type="button" class="btn btn-sm btn-danger f-remove" title="Remove" aria-label="Remove">&times;</button>' +
         '</div>' +
       '</div>' +
       '<div class="row">' +
@@ -702,15 +702,23 @@
     if (!row) return;
 
     if (e.target.classList.contains("f-remove")) {
+      // Keep keyboard focus nearby: the row above's Remove, else the row that
+      // takes this one's place, else the add button.
+      var neighbour = row.previousElementSibling || row.nextElementSibling;
       row.remove();
       refreshHint();
       refreshAllConditions();
+      var next = (neighbour && neighbour.querySelector(".f-remove")) || addBtn || addBtnBottom;
+      if (next) next.focus();
     } else if (e.target.classList.contains("f-up") && row.previousElementSibling) {
       rowsEl.insertBefore(row, row.previousElementSibling);
       refreshAllConditions();
+      // Moving the row's node drops focus from the button inside it.
+      e.target.focus();
     } else if (e.target.classList.contains("f-down") && row.nextElementSibling) {
       rowsEl.insertBefore(row.nextElementSibling, row);
       refreshAllConditions();
+      e.target.focus();
     }
   });
 
