@@ -14,6 +14,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -260,5 +261,11 @@ public class HubCompassItem implements Listener {
         if (event.getInventory().getHolder() instanceof CompassInventoryHolder) {
             event.setCancelled(true);
         }
+    }
+
+    // Without this the open-attempt timestamps grow by one entry per player ever seen.
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        lastOpenAttempt.remove(event.getPlayer().getUniqueId());
     }
 }

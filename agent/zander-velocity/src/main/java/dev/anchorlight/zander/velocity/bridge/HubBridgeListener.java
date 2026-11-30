@@ -9,6 +9,7 @@ import com.velocitypowered.api.proxy.messages.ChannelIdentifier;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import dev.anchorlight.stonelib.cooldown.RateLimiter;
+import dev.anchorlight.zander.velocity.ZanderVelocityMain;
 import dev.dejvokep.boostedyaml.YamlDocument;
 import dev.dejvokep.boostedyaml.route.Route;
 import org.slf4j.Logger;
@@ -63,8 +64,10 @@ public class HubBridgeListener {
         String sourceServerName = source.getServerInfo().getName();
         if (!allowedSourceServers.contains(sourceServerName)) {
             if (logDeniedSources && recentlyLoggedDenials.add(sourceServerName)) {
+                // The task owner must be the registered plugin instance, not this
+                // listener; Velocity rejects an unregistered owner.
                 logger.warn("Rejected zander:hub message from unapproved source server '{}'", sourceServerName);
-                proxy.getScheduler().buildTask(this, () -> recentlyLoggedDenials.remove(sourceServerName))
+                proxy.getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> recentlyLoggedDenials.remove(sourceServerName))
                         .delay(30, TimeUnit.SECONDS).schedule();
             }
             return;
@@ -81,7 +84,7 @@ public class HubBridgeListener {
         } catch (BridgeProtocolException e) {
             if (logMalformed && recentlyLoggedMalformed.add(player.getUniqueId())) {
                 logger.warn("Rejected malformed zander:hub message from {}: {}", player.getUsername(), e.getMessage());
-                proxy.getScheduler().buildTask(this, () -> recentlyLoggedMalformed.remove(player.getUniqueId()))
+                proxy.getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> recentlyLoggedMalformed.remove(player.getUniqueId()))
                         .delay(30, TimeUnit.SECONDS).schedule();
             }
             return;

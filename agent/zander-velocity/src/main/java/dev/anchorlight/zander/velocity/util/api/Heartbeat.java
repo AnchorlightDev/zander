@@ -16,6 +16,9 @@ public class Heartbeat {
     // kick the whole network; only a sustained outage does.
     static final int FAILURE_THRESHOLD = 3;
     private static final AtomicInteger consecutiveFailures = new AtomicInteger();
+    // StoneLib's execute() has no response timeout, so a stalled API would
+    // hang this repeating task forever without ever counting a failure.
+    static final long REQUEST_TIMEOUT_SECONDS = 10;
 
     public static void startHeartbeatTask() {
         String BaseAPIURL = ZanderVelocityMain.getConfig().getString(Route.from("BaseAPIURL"));
@@ -29,7 +32,8 @@ public class Heartbeat {
                         .addHeader("x-access-token", APIKey)
                         .build();
 
-                Response res = req.execute();
+                // A TimeoutException lands in the catch below and counts as a failure.
+                Response res = req.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 int status = res.getStatusCode();
 
                 // A 4xx is this proxy's configuration (revoked key, missing

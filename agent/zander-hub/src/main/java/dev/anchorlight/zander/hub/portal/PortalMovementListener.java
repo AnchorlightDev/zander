@@ -6,9 +6,13 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+
+import java.util.UUID;
 
 /**
  * Bukkit-side glue: only re-evaluates portal membership when the player crosses a block
@@ -60,6 +64,26 @@ public class PortalMovementListener implements Listener {
             }
             activationHandler.activate(player, portal);
         });
+    }
+
+    /// PlayerTeleportEvent has its own HandlerList, so onMove never sees teleports and the
+    /// tracker kept the pre-teleport region. Arriving inside a portal (a local portal whose
+    /// destination is in another portal, or /zportal tp) then counted as entering it on the
+    /// first step and bounced the player straight back. Recording the destination region
+    /// here, without acting on the transition, means arrival is never an "entry".
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTeleport(PlayerTeleportEvent event) {
+        Location to = event.getTo();
+        if (to == null || to.getWorld() == null) {
+            return;
+        }
+        syncToLocation(tracker, event.getPlayer().getUniqueId(), to.getWorld().getName(),
+                to.getBlockX(), to.getBlockY(), to.getBlockZ());
+    }
+
+    /// Moves the player's tracked region to the given block and discards the transition.
+    static void syncToLocation(RegionTracker<Portal> tracker, UUID player, String world, int x, int y, int z) {
+        tracker.update(player, world, x, y, z);
     }
 
     @EventHandler

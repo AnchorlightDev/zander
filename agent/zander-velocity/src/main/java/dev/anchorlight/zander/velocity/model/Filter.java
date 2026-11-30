@@ -8,6 +8,9 @@ import lombok.Getter;
 public class Filter {
 
     @Getter String content;
+    // The web filter endpoint names the offender from this in staff alerts;
+    // without it every alert said "Detected User: Unknown".
+    @Getter String username;
 
     @Override
     public String toString() {

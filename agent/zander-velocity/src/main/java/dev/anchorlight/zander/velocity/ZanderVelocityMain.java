@@ -6,7 +6,6 @@ import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
-import com.velocitypowered.api.plugin.PluginContainer;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
 import dev.dejvokep.boostedyaml.YamlDocument;
@@ -26,6 +25,7 @@ import dev.anchorlight.zander.velocity.events.moderation.FreezeChatListener;
 import dev.anchorlight.zander.velocity.events.session.UserOnDisconnect;
 import dev.anchorlight.zander.velocity.events.session.UserOnLogin;
 import dev.anchorlight.zander.velocity.events.session.UserOnSwitch;
+import dev.anchorlight.zander.velocity.util.PerKeySerialExecutor;
 import dev.anchorlight.zander.velocity.util.announcement.TipChatter;
 import dev.anchorlight.zander.velocity.util.api.Heartbeat;
 import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
@@ -35,7 +35,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
-import java.util.Optional;
+import java.util.UUID;
 
 @Plugin(
         id = "zander-velocity",
@@ -63,9 +63,23 @@ public class ZanderVelocityMain {
     private final CommandManager commandManager;
     @Getter
     private static ZanderVelocityMain instance;
+    /** Orders each player's session API calls (create, switch, destroy). */
+    @Getter
+    private static PerKeySerialExecutor<UUID> sessionQueue;
+    // False when config.yml could not be created or read; every listener and
+    // task reads config, so nothing is registered in that case.
+    private static boolean configLoaded;
 
     @Subscribe
     public void onProxyInitialization(ProxyInitializeEvent event) {
+        if (!configLoaded) {
+            // Registering anyway would NPE partway through (leaving some
+            // listeners live) and every chat message would bypass the filter.
+            logger.error("Zander Proxy is NOT enabled: config.yml could not be loaded. "
+                    + "No listeners, commands or tasks have been registered. Fix the file and restart the proxy.");
+            return;
+        }
+
         // Event Listeners
         proxy.getEventManager().register(this, new UserChatEvent());
         proxy.getEventManager().register(this, new UserCommandSpyEvent());
@@ -150,11 +164,15 @@ public class ZanderVelocityMain {
 
             config.update();
             config.save();
-        } catch (IOException e) {
-            logger.error("Could not create or load plugin configuration, plugin will now be disabled.");
-            Optional<PluginContainer> container = proxy.getPluginManager().getPlugin("zander-velocity");
-            container.ifPresent(pluginContainer -> pluginContainer.getExecutorService().shutdown());
+            configLoaded = true;
+        } catch (IOException | RuntimeException e) {
+            // RuntimeException too: a malformed config.yml surfaces as a YAML
+            // parser exception, which should disable the plugin the same way.
+            logger.error("Could not create or load plugin configuration, plugin will now be disabled.", e);
         }
+
+        sessionQueue = new PerKeySerialExecutor<>(task ->
+                proxy.getScheduler().buildTask(this, task).schedule());
 
         logger.info("Zander Proxy has started.");
         privateMessageService = new PrivateMessageService(dataDirectory, logger);

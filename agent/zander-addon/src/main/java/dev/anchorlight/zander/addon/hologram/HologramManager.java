@@ -27,6 +27,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.net.URI;
@@ -64,13 +65,17 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
 
     public void start() {
         placed.putAll(repository.load());
-        rotationIntervalMs = Math.max(1, plugin.getConfig().getLong("holograms.rotation-interval-seconds", 5)) * 1000L;
-        refreshApiClient();
+        refreshSettings();
         placed.values().forEach(this::ensureDisplay);
 
         long pollSeconds = Math.max(10, plugin.getConfig().getLong("holograms.poll-interval-seconds", 30));
         Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::fetchFrames, 1L, pollSeconds * 20L);
         Bukkit.getScheduler().runTaskTimer(plugin, this::renderAll, 20L, 20L);
+    }
+
+    private void refreshSettings() {
+        rotationIntervalMs = Math.max(1, plugin.getConfig().getLong("holograms.rotation-interval-seconds", 5)) * 1000L;
+        refreshApiClient();
     }
 
     private void refreshApiClient() {
@@ -83,16 +88,31 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
             plugin.getLogger().warning("Hologram API is not configured. Set api-url and api-key in config.yml.");
             return;
         }
-        api = ApiClient.builder(base).header("x-access-token", token).logger(plugin.getLogger()).build();
+        api = ApiClient.builder(base).requestTimeout(Duration.ofSeconds(10))
+                .header("x-access-token", token).logger(plugin.getLogger()).build();
     }
 
     private void fetchFrames() {
         ApiClient client = api;
         if (client == null || !plugin.getConfig().getBoolean("holograms.enabled", true)) return;
-        client.get("/api/hologram/messages").thenAccept(body -> {
-            if (body == null) return;
+        // send() rather than get(): get() folds a transport error and an HTTP error into the
+        // same null, but only an explicit failure from the API should clear the frames.
+        client.send("GET", "/api/hologram/messages", null).thenAccept(response -> {
+            // Empty: the request never completed (ApiClient logged why). Keep the last frames.
+            if (response.isEmpty()) return;
+            ApiClient.Response result = response.get();
+            if (!result.isSuccess()) {
+                plugin.getLogger().warning("Hologram API returned HTTP " + result.status() + "; clearing hologram frames.");
+                clearFrames();
+                return;
+            }
             try {
-                Map<String, List<HologramFrame>> loaded = parseFrames(body);
+                Map<String, List<HologramFrame>> loaded = parseFrames(result.body());
+                if (loaded == null) {
+                    plugin.getLogger().warning("Hologram API reported failure; clearing hologram frames.");
+                    clearFrames();
+                    return;
+                }
                 Bukkit.getScheduler().runTask(plugin, () -> frames = loaded);
             } catch (RuntimeException e) {
                 plugin.getLogger().warning("Could not parse hologram API response: " + e.getMessage());
@@ -100,10 +120,19 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
         });
     }
 
-    private Map<String, List<HologramFrame>> parseFrames(String body) {
+    /// Drops frames the API no longer vouches for, so holograms go blank instead of rotating stale text.
+    private void clearFrames() {
+        Bukkit.getScheduler().runTask(plugin, () -> frames = Map.of());
+    }
+
+    /**
+     * Parses the hologram API body into frames keyed by lower-case group. Returns null when the
+     * API explicitly reported failure ({@code success} missing or false); throws on a malformed body.
+     */
+    static Map<String, List<HologramFrame>> parseFrames(String body) {
         JsonObject root = JsonParser.parseString(body).getAsJsonObject();
         if (!root.has("success") || !root.get("success").getAsBoolean()) {
-            throw new IllegalArgumentException("API response reported failure");
+            return null;
         }
         JsonArray data = root.getAsJsonArray("data");
         Map<String, List<HologramFrame>> result = new LinkedHashMap<>();
@@ -144,7 +173,7 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
                 display.text(Component.empty());
                 continue;
             }
-            display.text(LEGACY.deserialize(sanitise(format(frame))));
+            display.text(LEGACY.deserialize(sanitise(format(frame, Instant.now()))));
         }
     }
 
@@ -152,13 +181,13 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
      * Strips characters the client font draws as boxed glyphs: CR from CRLF line endings,
      * emoji variation selectors (U+FE0E/FE0F) and zero-width joiners/spaces.
      */
-    private static String sanitise(String text) {
+    static String sanitise(String text) {
         if (text == null) return "";
         return text.replace("\r\n", "\n").replace('\r', '\n')
                 .replaceAll("[\\uFE00-\\uFE0F\\u200B-\\u200D\\u2060\\uFEFF]", "");
     }
 
-    private String format(HologramFrame frame) {
+    static String format(HologramFrame frame, Instant now) {
         String message = frame.message();
         Instant target = null;
         if (frame.countdownTo() != null) {
@@ -169,7 +198,7 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
             }
         }
         if (target == null) return message;
-        Duration remaining = Duration.between(Instant.now(), target);
+        Duration remaining = Duration.between(now, target);
         long seconds = Math.max(0, remaining.getSeconds());
         long days = seconds / 86400;
         long hours = (seconds % 86400) / 3600;
@@ -193,7 +222,9 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
 
     private TextDisplay ensureDisplay(PlacedHologram hologram) {
         if (!plugin.getConfig().getBoolean("holograms.enabled", true)) return null;
-        Location location = hologram.location();
+        // Null while the hologram's world is unloaded; getWorld() would throw "World unloaded".
+        Location location = hologram.liveLocation();
+        if (location == null) return null;
         World world = location.getWorld();
         if (world == null || !world.isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4)) return null;
         String key = hologram.name().toLowerCase(Locale.ROOT);
@@ -266,7 +297,9 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
             case "move", "setlocation" -> move(sender, args);
             case "list" -> list(sender);
             case "reload" -> {
-                refreshApiClient();
+                // Re-read config.yml first, or the refresh keeps using the values from startup.
+                plugin.reloadConfig();
+                refreshSettings();
                 fetchFrames();
                 sender.sendMessage(Component.text("Requested a refresh from the hologram API.", NamedTextColor.GREEN));
             }
@@ -347,17 +380,32 @@ public final class HologramManager implements Listener, CommandExecutor, TabComp
         }
         sender.sendMessage(Component.text("Placed holograms:", NamedTextColor.GOLD));
         placed.values().stream().sorted(Comparator.comparing(PlacedHologram::name, String.CASE_INSENSITIVE_ORDER))
-                .forEach(h -> sender.sendMessage(Component.text("• " + h.name() + " — group " + h.group() + " — "
-                        + h.location().getWorld().getName() + " " + h.location().getBlockX() + " "
-                        + h.location().getBlockY() + " " + h.location().getBlockZ(), NamedTextColor.GRAY)));
+                .forEach(h -> sender.sendMessage(Component.text("• " + h.name() + " - group " + h.group() + " - "
+                        + h.worldName() + (h.liveLocation() == null ? " (not loaded)" : "") + " "
+                        + h.location().getBlockX() + " " + h.location().getBlockY() + " "
+                        + h.location().getBlockZ(), NamedTextColor.GRAY)));
     }
 
     @EventHandler
     public void onChunkLoad(ChunkLoadEvent event) {
         for (PlacedHologram hologram : placed.values()) {
+            // Compare by name: location.getWorld() throws for holograms in an unloaded world.
             Location location = hologram.location();
-            if (location.getWorld().equals(event.getWorld()) && location.getBlockX() >> 4 == event.getChunk().getX()
+            if (hologram.worldName().equals(event.getWorld().getName()) && location.getBlockX() >> 4 == event.getChunk().getX()
                     && location.getBlockZ() >> 4 == event.getChunk().getZ()) ensureDisplay(hologram);
+        }
+    }
+
+    /// Picks up holograms whose world loaded after this plugin (e.g. Multiverse worlds).
+    @EventHandler
+    public void onWorldLoad(WorldLoadEvent event) {
+        Map<String, PlacedHologram> loaded = repository.loadPendingFor(event.getWorld());
+        for (Map.Entry<String, PlacedHologram> entry : loaded.entrySet()) {
+            // A hologram created since under the same name wins, as it does in save().
+            if (placed.putIfAbsent(entry.getKey(), entry.getValue()) == null) ensureDisplay(entry.getValue());
+        }
+        if (!loaded.isEmpty()) {
+            plugin.getLogger().info("Loaded " + loaded.size() + " hologram(s) in world '" + event.getWorld().getName() + "'.");
         }
     }
 

@@ -477,10 +477,12 @@ public class PortalCommand implements CommandExecutor, TabCompleter {
                 }));
     }
 
-    private static Portal withDestination(Portal existing, dev.anchorlight.zander.hub.portal.PortalDestination destination) {
+    // Uses the full constructor: the 10-argument one resets appearance to NONE, which
+    // wiped a styled portal's look whenever its destination was changed.
+    static Portal withDestination(Portal existing, dev.anchorlight.zander.hub.portal.PortalDestination destination) {
         return new Portal(existing.id(), existing.displayName(), existing.enabled(), existing.region(), destination,
                 existing.permission(), existing.cooldownMs(), existing.sound(),
-                existing.successMessage(), existing.deniedMessage());
+                existing.successMessage(), existing.deniedMessage(), existing.appearance());
     }
 
     @Override

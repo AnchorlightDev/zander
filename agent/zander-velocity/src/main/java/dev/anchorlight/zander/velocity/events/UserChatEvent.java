@@ -16,6 +16,7 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
 import dev.anchorlight.zander.velocity.model.Filter;
 import dev.anchorlight.zander.velocity.model.discord.DiscordChat;
+import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
 
 import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.model.user.User;
@@ -24,6 +25,7 @@ import net.luckperms.api.platform.PlayerAdapter;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 public class UserChatEvent {
@@ -46,7 +48,18 @@ public class UserChatEvent {
         return status >= 200 && status < 300;
     }
 
-    // NOTE: PlayerChatEvent.setResult is deprecated — on 1.19.1+ a denied
+    /**
+     * Whether a public chat line from {@code sender} goes to {@code target}.
+     * The sender always sees their own line, even if they somehow ignore themselves.
+     */
+    static boolean shouldDeliver(PrivateMessageService messageService, UUID sender, UUID target) {
+        if (sender.equals(target) || messageService == null) {
+            return true;
+        }
+        return !messageService.isIgnoring(target, sender);
+    }
+
+    // NOTE: PlayerChatEvent.setResult is deprecated: on 1.19.1+ a denied
     // result kicks the player instead of dropping the message, unless
     // SignedVelocity is present. This plugin declares SignedVelocity as a
     // dependency for exactly that reason, so the denials below are
@@ -90,6 +103,7 @@ public class UserChatEvent {
         try {
             Filter phrase = Filter.builder()
                     .content(rawMessage)
+                    .username(player.getUsername())
                     .build();
 
             Request phraseReq = Request.builder()
@@ -141,10 +155,16 @@ public class UserChatEvent {
                 .map(serverConnection -> serverConnection.getServer().getServerInfo().getName())
                 .orElse("unknown");
         Component formattedMessage = formatChatMessage(player, originalMessage);
+        // Honour /ignore: the same lookup /msg and /r use (target ignoring sender).
+        PrivateMessageService messageService = ZanderVelocityMain.getPrivateMessageService();
         player.getCurrentServer()
                 .map(serverConnection -> serverConnection.getServer())
                 .ifPresentOrElse(
-                        server -> server.getPlayersConnected().forEach(target -> target.sendMessage(formattedMessage)),
+                        server -> server.getPlayersConnected().forEach(target -> {
+                            if (shouldDeliver(messageService, player.getUniqueId(), target.getUniqueId())) {
+                                target.sendMessage(formattedMessage);
+                            }
+                        }),
                         () -> player.sendMessage(formattedMessage)
                 );
         event.setResult(PlayerChatEvent.ChatResult.denied());

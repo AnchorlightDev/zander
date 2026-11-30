@@ -11,6 +11,7 @@ import dev.anchorlight.zander.velocity.model.session.SessionSwitch;
 import org.slf4j.Logger;
 
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 public class UserOnSwitch {
     private static final Logger logger = ZanderVelocityMain.getLogger();
@@ -24,7 +25,8 @@ public class UserOnSwitch {
         String BaseAPIURL = ZanderVelocityMain.getConfig().getString(Route.from("BaseAPIURL"));
         String APIKey = ZanderVelocityMain.getConfig().getString(Route.from("APIKey"));
 
-        ZanderVelocityMain.getProxy().getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> {
+        // Same per-player queue as UserOnLogin, so this never overtakes /session/create.
+        ZanderVelocityMain.getSessionQueue().submit(playerUUID, () -> {
             // Handle Session Switch API
             try {
                 SessionSwitch switchSession = SessionSwitch.builder()
@@ -39,7 +41,7 @@ public class UserOnSwitch {
                         .setRequestBody(switchSession.toString())
                         .build();
 
-                switchSessionReq.execute();
+                switchSessionReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception e) {
                 logger.error("Error during Session Switch API request for player {}", username, e);
             }
@@ -58,10 +60,10 @@ public class UserOnSwitch {
                         .setRequestBody(discordSwitch.toString())
                         .build();
 
-                discordSwitchReq.execute();
+                discordSwitchReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception e) {
                 logger.error("Error during Discord Switch API request for player {}", username, e);
             }
-        }).schedule();
+        });
     }
 }

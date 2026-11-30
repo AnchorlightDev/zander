@@ -89,6 +89,9 @@ public class PortalActivationHandler {
             return;
         }
 
+        // Backstop only: the real guard against bouncing is PortalMovementListener.onTeleport,
+        // which records the destination region when the teleport actually happens. This short
+        // window starts when teleportAsync is requested, so on its own it can expire first.
         int reentryDelayTicks = plugin.getConfig().getInt("portals.reentry-delay-ticks", 2);
         long suppressUntil = System.currentTimeMillis() + (reentryDelayTicks * 50L);
         sessions.suppressUntil(player.getUniqueId(), suppressUntil);

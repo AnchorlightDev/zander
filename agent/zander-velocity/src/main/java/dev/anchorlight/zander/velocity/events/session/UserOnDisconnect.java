@@ -11,6 +11,8 @@ import dev.anchorlight.zander.velocity.ZanderVelocityMain;
 import dev.anchorlight.zander.velocity.model.discord.DiscordLeave;
 import dev.anchorlight.zander.velocity.model.session.SessionDestroy;
 
+import java.util.concurrent.TimeUnit;
+
 public class UserOnDisconnect {
     @Subscribe
     public void UserDisconnectEvent(DisconnectEvent event) {
@@ -28,7 +30,8 @@ public class UserOnDisconnect {
         boolean isConnected = isConnected(ZanderVelocityMain.getProxy(), player.getUsername());
         if (isConnected) return;
 
-        ZanderVelocityMain.getProxy().getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> {
+        // Same per-player queue as UserOnLogin, so this never overtakes /session/create.
+        ZanderVelocityMain.getSessionQueue().submit(player.getUniqueId(), () -> {
             //
             // Destroy Session API POST
             //
@@ -44,7 +47,7 @@ public class UserOnDisconnect {
                         .setRequestBody(destroySession.toString())
                         .build();
 
-                Response destroySessionRes = destroySessionReq.execute();
+                Response destroySessionRes = destroySessionReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 ZanderVelocityMain.getLogger().info("Response (" + destroySessionRes.getStatusCode() + "): " + destroySessionRes.getBody());
             } catch (Exception e) {
                 ZanderVelocityMain.getLogger().error("Error destroying session for " + player.getUsername(), e);
@@ -65,12 +68,12 @@ public class UserOnDisconnect {
                         .setRequestBody(leave.toString())
                         .build();
 
-                Response discordLeaveRes = discordLeaveReq.execute();
+                Response discordLeaveRes = discordLeaveReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 ZanderVelocityMain.getLogger().info("Response (" + discordLeaveRes.getStatusCode() + "): " + discordLeaveRes.getBody());
             } catch (Exception e) {
                 ZanderVelocityMain.getLogger().error("Error sending Discord leave notification for " + player.getUsername(), e);
             }
-        }).schedule();
+        });
     }
 
     public static boolean isConnected(ProxyServer proxy, String playerName) {

@@ -8,11 +8,15 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.*;
 import org.bukkit.event.entity.*;
-import org.bukkit.event.inventory.InventoryInteractEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.event.weather.WeatherChangeEvent;
 
 public class HubProtection implements Listener {
+
+    // Same node HubInteractionProtection uses for the build bypass.
+    static final String BUILD_PERMISSION = "zander.hub.build";
 
     ZanderHubMain plugin;
 
@@ -32,14 +36,28 @@ public class HubProtection implements Listener {
         pdie.setCancelled(true);
     }
 
-    // Stop Users from modifying their inventories
-    @EventHandler
-    public void iie(InventoryInteractEvent iie) {
-        iie.setCancelled(true);
+    // Stop Users from modifying their inventories (builders are exempt).
+    // InventoryInteractEvent has no HandlerList of its own, so a handler for it
+    // never fires; its concrete subclasses have to be listened to instead.
+    // LOW so this runs before the menu handlers (HubCompassItem, StoneLib
+    // MenuListener). They do not use ignoreCancelled, so their click callbacks
+    // still run, and they cancel their own GUIs anyway.
+    @EventHandler(priority = EventPriority.LOW)
+    public void inventoryClick(InventoryClickEvent event) {
+        if (event.getWhoClicked().hasPermission(BUILD_PERMISSION)) return;
+        event.setCancelled(true);
     }
 
-    // When a user joins, sets their Gamemode to Adventure
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.LOW)
+    public void inventoryDrag(InventoryDragEvent event) {
+        if (event.getWhoClicked().hasPermission(BUILD_PERMISSION)) return;
+        event.setCancelled(true);
+    }
+
+    // When a user joins, sets their Gamemode to Adventure.
+    // LOWEST so it runs before HubPlayerJoin (LOW) grants flight: changing
+    // gamemode resets allowFlight, so doing it afterwards took fly away.
+    @EventHandler(priority = EventPriority.LOWEST)
     public void GamemodeAd(PlayerJoinEvent event) {
         event.getPlayer().setGameMode(GameMode.ADVENTURE);
     }

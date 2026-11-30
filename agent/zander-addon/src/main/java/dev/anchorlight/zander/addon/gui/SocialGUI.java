@@ -24,10 +24,12 @@ public class SocialGUI implements Listener {
     private final ZanderAddonMain plugin;
     private final Component inventoryTitle = Component.text("Social Media", NamedTextColor.DARK_PURPLE);
     private final NamespacedKey platformKey;
+    private final NamespacedKey urlKey;
 
     public SocialGUI(ZanderAddonMain plugin) {
         this.plugin = plugin;
         this.platformKey = new NamespacedKey(plugin, "social_platform");
+        this.urlKey = new NamespacedKey(plugin, "social_url");
     }
 
     public void open(Player player) {
@@ -76,6 +78,8 @@ public class SocialGUI implements Listener {
                 Component.text(url, NamedTextColor.DARK_GRAY).decorate(TextDecoration.ITALIC)
         ));
         meta.getPersistentDataContainer().set(platformKey, PersistentDataType.STRING, platform);
+        // Keep the URL fetched when the GUI was built so a click needs no further HTTP request.
+        if (url != null) meta.getPersistentDataContainer().set(urlKey, PersistentDataType.STRING, url);
         item.setItemMeta(meta);
         return item;
     }
@@ -102,17 +106,17 @@ public class SocialGUI implements Listener {
         }
 
         String platform = meta.getPersistentDataContainer().get(platformKey, PersistentDataType.STRING);
-        plugin.getPolicyService().fetchSocialLinks().thenAccept(config -> {
-            String url = config.getPlatforms().get(platform);
-            if (url != null) {
-                String capitalized = platform.substring(0, 1).toUpperCase() + platform.substring(1);
-                Component message = Component.text("Click here to visit our " + capitalized + ": ", NamedTextColor.GREEN)
-                        .append(Component.text(url, NamedTextColor.AQUA)
-                                .decorate(TextDecoration.UNDERLINED)
-                                .clickEvent(ClickEvent.openUrl(url)));
-                player.sendMessage(message);
-                Bukkit.getScheduler().runTask(plugin, (Runnable) player::closeInventory);
-            }
-        });
+        String url = meta.getPersistentDataContainer().get(urlKey, PersistentDataType.STRING);
+        if (platform == null || platform.isEmpty() || url == null) {
+            return;
+        }
+        String capitalized = platform.substring(0, 1).toUpperCase() + platform.substring(1);
+        Component message = Component.text("Click here to visit our " + capitalized + ": ", NamedTextColor.GREEN)
+                .append(Component.text(url, NamedTextColor.AQUA)
+                        .decorate(TextDecoration.UNDERLINED)
+                        .clickEvent(ClickEvent.openUrl(url)));
+        player.sendMessage(message);
+        // Closing an inventory inside its own click handler is unsafe; defer to the next tick.
+        Bukkit.getScheduler().runTask(plugin, (Runnable) player::closeInventory);
     }
 }

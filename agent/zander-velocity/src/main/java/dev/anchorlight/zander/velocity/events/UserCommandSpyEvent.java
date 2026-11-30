@@ -7,18 +7,12 @@ import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
 import dev.anchorlight.zander.velocity.model.discord.spy.DiscordCommandSpy;
+import dev.anchorlight.zander.velocity.util.messaging.DirectMessageCommands;
 import org.slf4j.Logger;
-
-import java.util.Set;
 
 public class UserCommandSpyEvent {
 
     private static final Logger logger = ZanderVelocityMain.getLogger();
-
-    // Commands that carry private message content and must not be logged
-    private static final Set<String> DM_COMMANDS = Set.of(
-            "msg", "tell", "w", "message", "m", "whisper", "t", "r", "reply"
-    );
 
     @Subscribe
     public void onPlayerCommand(CommandExecuteEvent event) {
@@ -30,11 +24,9 @@ public class UserCommandSpyEvent {
         Player player = (Player) event.getCommandSource();
         String command = event.getCommand();
 
-        // Extract the command name (first word) for exact matching
-        String commandName = command.split(" ", 2)[0].toLowerCase();
-
-        // Skip DM commands to avoid logging sensitive content
-        if (DM_COMMANDS.contains(commandName)) {
+        // Skip DM commands to avoid logging sensitive content. The helper
+        // strips any namespace: prefix and case, so /minecraft:msg is caught too.
+        if (DirectMessageCommands.isDirectMessage(command)) {
             return;
         }
 

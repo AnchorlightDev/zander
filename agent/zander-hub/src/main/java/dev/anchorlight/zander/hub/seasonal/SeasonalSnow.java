@@ -24,7 +24,10 @@ import java.time.ZoneId;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -35,8 +38,9 @@ import java.util.Set;
  * client renders snowfall everywhere. Chunks are converted as they load (and
  * any already loaded when the season starts), so the whole world is covered
  * without needing to know its size. Each converted chunk remembers its original
- * biome in its own persistent data; when the season ends, chunks are restored
- * to that biome as they load. Snow layers and ice never form in the hub world.
+ * biome of every 4x4x4 cell in its own persistent data (see BiomeCellSnapshot);
+ * when the season ends, chunks are restored cell by cell as they load. Snow
+ * layers and ice never form in the hub world.
  */
 public class SeasonalSnow implements Listener {
 
@@ -53,7 +57,6 @@ public class SeasonalSnow implements Listener {
     private Set<Integer> months;
     private ZoneId zone;
     private String worldName;
-    private int sampleY;
     private Biome snowBiome;
     private Biome fallbackBiome;
 
@@ -96,8 +99,6 @@ public class SeasonalSnow implements Listener {
         }
 
         worldName = c.getString("world", plugin.getConfig().getString("hub.world", "world"));
-        // Height used to read a chunk's original biome before converting it.
-        sampleY = (int) Math.floor(plugin.getConfig().getDouble("hub.y", 64));
         snowBiome = biome(c.getString("snow-biome", "minecraft:snowy_plains"), "snow-biome");
         fallbackBiome = biome(c.getString("normal-biome", "minecraft:plains"), "normal-biome");
     }
@@ -176,20 +177,81 @@ public class SeasonalSnow implements Listener {
             boolean converted = pdc.has(originalBiomeKey, PersistentDataType.STRING);
 
             if (season && !converted) {
-                int bx = cx << 4, bz = cz << 4;
-                int y = Math.max(world.getMinHeight(), Math.min(world.getMaxHeight() - 1, sampleY));
-                Biome original = world.getBiome(bx + 8, y, bz + 8);
-                pdc.set(originalBiomeKey, PersistentDataType.STRING, original.getKey().toString());
+                pdc.set(originalBiomeKey, PersistentDataType.STRING, snapshot(world, cx, cz));
                 paint(world, cx, cz, snowBiome);
             } else if (!season && converted) {
-                String id = pdc.get(originalBiomeKey, PersistentDataType.STRING);
-                Biome original = biome(id, "stored original");
-                if (original == null) original = fallbackBiome;
-                if (original == null) continue;
-                paint(world, cx, cz, original);
+                String stored = pdc.get(originalBiomeKey, PersistentDataType.STRING);
+                BiomeCellSnapshot snapshot;
+                try {
+                    snapshot = BiomeCellSnapshot.decode(stored);
+                } catch (IllegalArgumentException e) {
+                    plugin.getLogger().warning("[SeasonalSnow] Corrupt stored biomes in chunk " + cx + "," + cz
+                            + ", restoring it to normal-biome.");
+                    snapshot = null;
+                }
+                if (snapshot == null || snapshot.isLegacy()) {
+                    // Chunks converted before per-cell storage hold a single biome:
+                    // restore those the old way, over the whole column.
+                    Biome original = snapshot == null ? null : biome(snapshot.legacyBiome(), "stored original");
+                    if (original == null) original = fallbackBiome;
+                    if (original == null) continue;
+                    paint(world, cx, cz, original);
+                } else if (!restore(world, cx, cz, snapshot)) {
+                    continue; // an unknown biome and no fallback: leave it for a later attempt
+                }
                 pdc.remove(originalBiomeKey);
             }
         }
+    }
+
+    /**
+     * Record the chunk's current biome of every 4x4x4 cell. A single sample per chunk
+     * flattened mixed-biome chunks and cave biomes into one biome on restore.
+     */
+    private String snapshot(World world, int cx, int cz) {
+        int bx = cx << 4, bz = cz << 4;
+        int minY = world.getMinHeight();
+        int bands = BiomeCellSnapshot.bandCount(minY, world.getMaxHeight());
+        String[] cells = new String[bands * BiomeCellSnapshot.CELLS_PER_BAND];
+        // Biome.getKey() builds a fresh string each call; cache per biome for this chunk.
+        Map<Biome, String> keys = new IdentityHashMap<>();
+        for (int band = 0; band < bands; band++) {
+            int y = minY + band * 4;
+            for (int cellZ = 0; cellZ < BiomeCellSnapshot.CELLS; cellZ++) {
+                for (int cellX = 0; cellX < BiomeCellSnapshot.CELLS; cellX++) {
+                    Biome biome = world.getBiome(bx + cellX * 4, y, bz + cellZ * 4);
+                    cells[BiomeCellSnapshot.index(cellX, cellZ, band)] =
+                            keys.computeIfAbsent(biome, b -> b.getKey().toString());
+                }
+            }
+        }
+        return BiomeCellSnapshot.encode(minY, bands, cells);
+    }
+
+    /**
+     * Put each cell back to its recorded biome and resend the chunk. Returns false
+     * (changing nothing) if a recorded biome no longer exists and there is no fallback.
+     */
+    private boolean restore(World world, int cx, int cz, BiomeCellSnapshot snapshot) {
+        Map<String, Biome> resolved = new HashMap<>();
+        for (String id : snapshot.palette()) {
+            Biome found = biome(id, "stored original");
+            if (found == null) found = fallbackBiome;
+            if (found == null) return false;
+            resolved.put(id, found);
+        }
+        int bx = cx << 4, bz = cz << 4;
+        int minY = world.getMinHeight(), maxY = world.getMaxHeight() - 1;
+        for (int cellX = 0; cellX < BiomeCellSnapshot.CELLS; cellX++) {
+            for (int cellZ = 0; cellZ < BiomeCellSnapshot.CELLS; cellZ++) {
+                for (int y = minY; y <= maxY; y += 4) {
+                    Biome biome = resolved.get(snapshot.biomeAt(cellX, cellZ, y));
+                    world.setBiome(bx + cellX * 4, y, bz + cellZ * 4, biome);
+                }
+            }
+        }
+        world.refreshChunk(cx, cz);
+        return true;
     }
 
     /** Set a whole chunk column to one biome and resend it to players. */

@@ -24,6 +24,10 @@ public class TipChatter {
     // Initialize the logger
     private static final Logger logger = LoggerFactory.getLogger(TipChatter.class);
 
+    // StoneLib's execute() has no response timeout; without a bound a stalled
+    // API would block this repeating task forever and pile up threads.
+    private static final long REQUEST_TIMEOUT_SECONDS = 10;
+
     public static void startAnnouncementTipTask() {
         String BaseAPIURL = ZanderVelocityMain.getConfig().getString(Route.from("BaseAPIURL"));
         String APIKey = ZanderVelocityMain.getConfig().getString(Route.from("APIKey"));
@@ -46,7 +50,7 @@ public class TipChatter {
                             .addHeader("x-access-token", APIKey)
                             .build();
 
-                    Response res = req.execute();
+                    Response res = req.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                     String json = res.getBody();
 
                     // $.data[0] is a definite path, so it throws rather than
