@@ -102,6 +102,10 @@
                 <option value="broadcast">In-game broadcast</option>
                 <option value="webstore_visibility">Show/hide webstore product</option>
                 <option value="server_access">Server access (let ranks join / remove them)</option>
+                <option value="event_publish">Publish event</option>
+                <option value="forum_set_flags">Lock / pin / archive forum thread</option>
+                <option value="forum_move">Move forum thread</option>
+                <option value="scheduler_set_enabled">Enable/disable another job</option>
               </select>
               <button type="button" class="btn btn-sm btn-primary" id="btn-add-action"><i class="fas fa-plus"></i> Add</button>
             </div>
@@ -151,6 +155,10 @@
     broadcast: [ { k: "message", label: "Message (& colour codes)", type: "text", ph: true } ],
     webstore_visibility: [ { k: "stripePriceId", label: "Product", type: "product" }, { k: "mode", label: "Mode", type: "mode" } ],
     server_access: [ { k: "server", label: "Server", type: "accessServer" }, { k: "mode", label: "Change", type: "accessMode" }, { k: "ranks", label: "Ranks (Ctrl/Cmd-click for several)", type: "ranks" } ],
+    event_publish: [ { k: "eventId", label: "Event (approved if it still needs it, then published)", type: "event" }, { k: "suppressDiscordMessage", label: "Discord announcement message", type: "suppress" } ],
+    forum_set_flags: [ { k: "discussionId", label: "Forum thread", type: "thread" }, { k: "locked", label: "Locked", type: "flag" }, { k: "pinned", label: "Pinned", type: "flag" }, { k: "archived", label: "Archived", type: "flag" } ],
+    forum_move: [ { k: "discussionId", label: "Forum thread", type: "thread" }, { k: "categoryId", label: "Move to category", type: "category" } ],
+    scheduler_set_enabled: [ { k: "jobId", label: "Job", type: "job" }, { k: "enabled", label: "Change", type: "enabled" } ],
   };
 
   let actionsState = (JOB && JOB.actions ? JOB.actions : []).map((a) => ({ actionType: a.actionType, payload: { ...(a.payload || {}) }, continueOnError: !!a.continueOnError }));
@@ -176,6 +184,13 @@
     else if (def.type === "accessServer") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}">${options(PICKERS.accessServers || [], "velocityName", (x) => `${x.displayName || x.velocityName} (${x.velocityName})`, value)}</select>`;
     else if (def.type === "accessMode") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}"><option value="grant" ${value !== "revoke" ? "selected" : ""}>Let these ranks join</option><option value="revoke" ${value === "revoke" ? "selected" : ""}>Remove these ranks' access</option></select>`;
     else if (def.type === "ranks") { const sel = new Set((Array.isArray(value) ? value : String(value || "").split(",")).map((r) => String(r).trim().toLowerCase()).filter(Boolean)); input = `<select multiple size="6" class="form-select act-field" id="${id}" data-k="${def.k}">${(PICKERS.ranks || []).map((r) => `<option value="${esc(r)}" ${sel.has(String(r).toLowerCase()) ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>`; }
+    else if (def.type === "event") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}">${options(PICKERS.events || [], "eventId", (x) => `#${x.eventId} ${x.title} (${x.status})`, value)}</select>`;
+    else if (def.type === "thread") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}">${options(PICKERS.forumThreads || [], "discussionId", (x) => `#${x.discussionId} ${x.title} (${x.status})`, value)}</select>`;
+    else if (def.type === "category") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}">${options(PICKERS.forumCategories || [], "categoryId", (x) => x.name, value)}</select>`;
+    else if (def.type === "job") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}">${options((PICKERS.jobs || []).filter((j) => !JOB || j.id !== JOB.id), "id", (x) => `#${x.id} ${x.title}${x.enabled ? "" : " (off)"}`, value)}</select>`;
+    else if (def.type === "flag") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}"><option value="" ${value === undefined || value === "" || value === null ? "selected" : ""}>Leave as is</option><option value="true" ${value === true || value === "true" ? "selected" : ""}>Yes</option><option value="false" ${value === false || value === "false" ? "selected" : ""}>No</option></select>`;
+    else if (def.type === "enabled") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}"><option value="true" ${value !== false && value !== "false" ? "selected" : ""}>Enable it</option><option value="false" ${value === false || value === "false" ? "selected" : ""}>Disable it</option></select>`;
+    else if (def.type === "suppress") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}"><option value="false" ${value !== true && value !== "true" ? "selected" : ""}>Post it (as when publishing by hand)</option><option value="true" ${value === true || value === "true" ? "selected" : ""}>Skip it (another scheduled announcement covers it)</option></select>`;
     else if (def.type === "mode") input = `<select class="form-select act-field" id="${id}" data-k="${def.k}"><option value="enable" ${value === "enable" ? "selected" : ""}>Enable</option><option value="disable" ${value === "disable" ? "selected" : ""}>Disable</option></select>`;
     else input = `<input class="form-control act-field" id="${id}" data-k="${def.k}" value="${esc(value)}">`;
     return `<div class="mb-2"><label class="form-label small">${def.label}</label>${input}${phBtns}</div>`;
@@ -235,6 +250,17 @@
       const payload = { ...a.payload };
       if (a.actionType === "forum_publish") payload.discussionId = Number(payload.discussionId);
       if (a.actionType === "announcement_post") payload.postId = Number(payload.postId);
+      const bool = (v) => v === true || v === "true";
+      if (a.actionType === "event_publish") { payload.eventId = Number(payload.eventId); payload.suppressDiscordMessage = bool(payload.suppressDiscordMessage); }
+      if (a.actionType === "forum_set_flags") {
+        payload.discussionId = Number(payload.discussionId);
+        for (const k of ["locked", "pinned", "archived"]) {
+          if (payload[k] === "" || payload[k] === undefined || payload[k] === null) delete payload[k];
+          else payload[k] = bool(payload[k]);
+        }
+      }
+      if (a.actionType === "forum_move") { payload.discussionId = Number(payload.discussionId); payload.categoryId = Number(payload.categoryId); }
+      if (a.actionType === "scheduler_set_enabled") { payload.jobId = Number(payload.jobId); payload.enabled = payload.enabled === undefined ? true : bool(payload.enabled); }
       return { actionType: a.actionType, payload, continueOnError: a.continueOnError };
     });
     return {

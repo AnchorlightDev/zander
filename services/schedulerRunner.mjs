@@ -57,7 +57,9 @@ export async function executeActions(job, ctx) {
     try {
       if (!mod) throw new Error(`Unknown action type "${action.actionType}".`);
       const payload = applyActionPlaceholders(action.actionType, action.payload || {}, ctx);
-      const r = await mod.run(payload, ctx);
+      // The job is passed so an action can refer to it (e.g. a job may not
+      // enable or disable itself, and an audit line can name it).
+      const r = await mod.run(payload, { ...ctx, job });
       results.push({ actionType: action.actionType, status: r.status, message: r.message, refs: r.refs });
       if (r.status === "failed") {
         anyFail = true;

@@ -51,7 +51,7 @@ describe("MCP forms tools", () => {
 
   it("are all behind zander.web.forms and the forms module switch", () => {
     expect(formTools.map((t) => t.name)).toEqual([
-      "forms_list", "forms_list_submissions", "forms_get_submission", "forms_review_submission",
+      "forms_list", "forms_get", "forms_list_submissions", "forms_get_submission", "forms_review_submission",
     ]);
     for (const t of formTools) {
       expect(t.permission).toEqual(["zander.web.forms"]);

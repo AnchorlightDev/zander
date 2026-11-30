@@ -3,6 +3,7 @@
  * All event management endpoints — protected by API token via verifyToken middleware.
  */
 
+import { runPublishSideEffects } from "../../services/eventPublishService.js";
 import {
   getEvents,
   getEventsInRange,
@@ -402,15 +403,9 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       const event = await approveEvent(eventId, actorId, actorName);
 
       // approveEvent auto-publishes; run Discord actions asynchronously
-      const fullEvent = await getEventById(eventId);
       setImmediate(async () => {
         try {
-          const discordCfg = {
-            channelId: config?.events?.discordChannelId || null,
-            guildId: config?.discord?.guildId || config?.events?.discordGuildId || null,
-            siteBaseUrl: config?.siteConfiguration?.siteUrl || process.env.siteAddress || "",
-          };
-          await runDiscordActionsForEvent(fullEvent, "on_publish", discordCfg);
+          await runPublishSideEffects(eventId);
         } catch (e) {
           console.error("[Events] Discord actions failed on approve:", e.message);
         }
@@ -474,18 +469,10 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       const { actorId, actorName } = actorFromReq(req);
       const event = await publishEvent(eventId, actorId, actorName);
 
-      // Reload with actions
-      const fullEvent = await getEventById(eventId);
-
       // Run downstream actions asynchronously (don't block the response)
       setImmediate(async () => {
         try {
-          const discordCfg = {
-            channelId: config?.events?.discordChannelId || null,
-            guildId: config?.discord?.guildId || config?.events?.discordGuildId || null,
-            siteBaseUrl: config?.siteConfiguration?.siteUrl || process.env.siteAddress || "",
-          };
-          await runDiscordActionsForEvent(fullEvent, "on_publish", discordCfg);
+          await runPublishSideEffects(eventId);
         } catch (e) {
           console.error("[Events] Discord actions failed:", e.message);
         }

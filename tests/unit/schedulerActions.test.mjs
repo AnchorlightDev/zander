@@ -16,7 +16,7 @@ const {
 describe("action registry", () => {
   it("registers all action types", () => {
     expect(ACTION_TYPES.sort()).toEqual(
-      ["announcement_post", "broadcast", "wrapped", "command", "discord_message", "forum_publish", "routine", "server_access", "webstore_visibility"].sort()
+      ["announcement_post", "broadcast", "wrapped", "command", "discord_message", "forum_publish", "routine", "server_access", "webstore_visibility", "event_publish", "forum_set_flags", "forum_move", "scheduler_set_enabled"].sort()
     );
   });
   it("rejects an unknown action type", () => {
