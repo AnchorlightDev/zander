@@ -29,6 +29,7 @@ import {
   repairPendingTicketChannelNames,
 } from "../../controllers/supportTicketController.js";
 import { hasPermission as hasPermissionNode } from "../../lib/discord/permissions.mjs";
+import { slugifyCategoryName, ticketCategorySlug } from "../../lib/ticketCategoryAccess.mjs";
 import { luckpermsDb } from "../../controllers/databaseController.js";
 
 export default function supportDashboardRoutes(
@@ -41,22 +42,8 @@ export default function supportDashboardRoutes(
   features,
   lang
 ) {
-  const slugifyCategory = (name, fallback = "") => {
-    const source = name || fallback;
-    return String(source)
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9\s-]/g, "")
-      .replace(/\s+/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/(^-|-$)/g, "");
-  };
-
-  const getCategorySlug = (category) => {
-    if (!category) return "";
-    if (category.slug) return category.slug;
-    return slugifyCategory(category.name, `category-${category.categoryId}`);
-  };
+  const slugifyCategory = slugifyCategoryName;
+  const getCategorySlug = ticketCategorySlug;
 
   const userHasCategoryPermission = (slug, permissions = []) => {
     if (!slug) return false;

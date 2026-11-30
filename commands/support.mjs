@@ -1,6 +1,7 @@
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 const config = require("../lib/config/config.cjs");
+const features = require("../lib/config/features.cjs");
 import { Command } from "@sapphire/framework";
 import {
   MessageFlags,
@@ -200,6 +201,10 @@ export class SupportCommand extends Command {
   }
 
   async chatInputRun(interaction) {
+    // The Support module switch covers Discord as well as the website.
+    if (!features.support) {
+      return interaction.reply({ content: "Support tickets have been disabled by your System Administrator.", flags: MessageFlags.Ephemeral });
+    }
     try {
       return await this._handleSubcommand(interaction);
     } catch (error) {

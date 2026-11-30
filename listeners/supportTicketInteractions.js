@@ -1,5 +1,6 @@
 import { Listener } from "@sapphire/framework";
 import { MessageFlags, RESTJSONErrorCodes } from "discord.js";
+import { createRequire } from "module";
 import {
   handleTicketClose,
   handleTicketCloseCancel,
@@ -28,6 +29,9 @@ const DEAD_INTERACTION_CODES = new Set([
   RESTJSONErrorCodes.InteractionHasAlreadyBeenAcknowledged,
 ]);
 
+const require = createRequire(import.meta.url);
+const features = require("../lib/config/features.cjs");
+
 export class SupportTicketInteractionsListener extends Listener {
   constructor(context, options) {
     super(context, {
@@ -41,6 +45,13 @@ export class SupportTicketInteractionsListener extends Listener {
 
     let handler = null;
     if (interaction.customId.startsWith("support_ticket_open")) {
+      // New tickets follow the Support module switch; closing an existing
+      // ticket channel still works so staff can tidy up.
+      if (!features.support) {
+        return interaction
+          .reply({ content: "Support tickets have been disabled by your System Administrator.", flags: MessageFlags.Ephemeral })
+          .catch(() => {});
+      }
       const [, parentCategoryId] = interaction.customId.split(":");
       handler = () => startTicketFlow(interaction, { parentCategoryId });
     } else if (interaction.customId === "support_ticket_close") {

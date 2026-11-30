@@ -122,7 +122,7 @@ import configApiRoute from "./api/routes/config.js";
 import verifyToken from "./api/routes/verifyToken.js";
 import { mcpPrincipalHook } from "./lib/mcp/principal.mjs";
 import mcpRoutes from "./routes/mcpRoutes.js";
-import { getGlobalImage } from "./api/common.js";
+import { getGlobalImage, isFeatureWebRouteEnabled } from "./api/common.js";
 import { client } from "./controllers/discordController.js";
 
 function isExpectedClientError(error, statusCode) {
@@ -570,6 +570,25 @@ const buildApp = async () => {
         req.notifications = await getNotificationSummary(req.session.user.userId, 5);
       } catch (error) {
         app.log.error(error);
+      }
+    }
+  });
+
+  // Module switches for dashboard sections whose route files do not check
+  // their own flag. Turning a module off at /dashboard/modules hides its menu
+  // item (admin/pageRegistry.js); this makes the pages and their POST actions
+  // unreachable too. Read at request time so a toggle needs no restart.
+  const DASHBOARD_MODULE_PREFIXES = [
+    ["/dashboard/support", () => features.support],
+    ["/dashboard/forums", () => features.forums],
+    ["/dashboard/resources", () => features.resources],
+  ];
+  app.addHook("preHandler", async (req, res) => {
+    const path = req.url.split("?")[0];
+    for (const [prefix, isEnabled] of DASHBOARD_MODULE_PREFIXES) {
+      if (path === prefix || path.startsWith(`${prefix}/`)) {
+        if (!(await isFeatureWebRouteEnabled(app, isEnabled(), req, res, features))) return res;
+        return;
       }
     }
   });

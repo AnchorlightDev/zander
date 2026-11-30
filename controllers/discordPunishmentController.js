@@ -152,13 +152,19 @@ export async function expirePunishment(id) {
   );
 }
 
+// Statuses where the punishment is still enforced. An appeal moves a row to
+// APPEAL_PENDING (and a refusal to APPEAL_REJECTED) without lifting it, so
+// expiry and reconciliation must include them or an appealed temp ban/mute
+// would never end.
+const ENFORCED_STATUSES_SQL = "status IN ('ACTIVE', 'APPEAL_PENDING', 'APPEAL_REJECTED')";
+
 /**
- * Find all active temporary punishments that have expired.
+ * Find all enforced temporary punishments that have expired.
  */
 export async function getExpiredActivePunishments() {
   return executeQuery(
     `SELECT * FROM discord_punishments
-     WHERE status = 'ACTIVE'
+     WHERE ${ENFORCED_STATUSES_SQL}
        AND expires_at IS NOT NULL
        AND expires_at <= UTC_TIMESTAMP()`
   );
@@ -169,7 +175,7 @@ export async function getExpiredActivePunishments() {
  */
 export async function getAllActivePunishments() {
   return executeQuery(
-    `SELECT * FROM discord_punishments WHERE status = 'ACTIVE' ORDER BY created_at DESC`
+    `SELECT * FROM discord_punishments WHERE ${ENFORCED_STATUSES_SQL} ORDER BY created_at DESC`
   );
 }
 

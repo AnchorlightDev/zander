@@ -18,6 +18,10 @@ public class FreezeChatListener {
     public void onPlayerChat(PlayerChatEvent event) {
         Player player = event.getPlayer();
 
+        // Never deny chat for a player with no backend connection: SignedVelocity
+        // cannot forward the cancel and the player would be kicked instead.
+        if (player.getCurrentServer().isEmpty()) return;
+
         // Allow staff to chat even if frozen
         if (ChatFreezeManager.isChatFrozen() && !player.hasPermission("zander.moderation.chat.freeze")) {
             player.sendMessage(Component.text("Chat is currently frozen by staff.")

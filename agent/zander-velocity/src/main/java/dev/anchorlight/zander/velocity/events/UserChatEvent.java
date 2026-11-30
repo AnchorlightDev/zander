@@ -58,6 +58,14 @@ public class UserChatEvent {
         if (!event.getResult().isAllowed()) return;
 
         Player player = event.getPlayer();
+
+        // No backend connection (mid server switch, or just kicked from one):
+        // leave the message alone. Denying it here makes SignedVelocity try to
+        // send a cancel to a backend that is not there; it throws "Not
+        // connected to server!", the deny is never cleared, and Velocity kicks
+        // the player with "illegal protocol state". Velocity drops a chat
+        // message with no server to forward to anyway.
+        if (player.getCurrentServer().isEmpty()) return;
         String rawMessage = event.getMessage();
         Component originalMessage = Component.text(rawMessage);
         String BaseAPIURL = ZanderVelocityMain.getConfig().getString(Route.from("BaseAPIURL"));

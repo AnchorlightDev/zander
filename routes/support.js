@@ -33,6 +33,7 @@ import {
 } from "../controllers/supportTicketController.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import { isAppealTitleFor } from "../lib/appealTitle.mjs";
+import { canAccessTicketCategory } from "../lib/ticketCategoryAccess.mjs";
 import { clipEmbedText, EMBED_TITLE_MAX, EMBED_DESCRIPTION_MAX } from "../lib/discord/embedText.mjs";
 
 export default function supportRoutes(
@@ -57,6 +58,16 @@ export default function supportRoutes(
       }
       return false;
     });
+  };
+
+  // Staff only count as staff on a ticket whose category they may see
+  // (zander.web.tickets.<slug>), the same rule as /dashboard/support. Without
+  // this, any staff member could open, read internal notes on and change
+  // tickets in categories the dashboard hides from them.
+  const isTicketStaff = async (req, ticket) => {
+    if (!req.session?.user?.isStaff) return false;
+    const category = ticket?.categoryId ? await getCategoryById(ticket.categoryId) : null;
+    return canAccessTicketCategory(req.session.user.permissions, category);
   };
 
   // Every route here checks the module switch: turning Support tickets off in
@@ -330,7 +341,7 @@ export default function supportRoutes(
       const ownerUser = await getUserById(ticket.userId);
 
       const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       const permissions = req.session.user.permissions || [];
       const canEscalate = userHasPermissionNode(permissions, "zander.web.ticket.escalate");
       const canReplyDuringEscalation = !ticket.isEscalated || isOwner || canEscalate;
@@ -424,7 +435,7 @@ export default function supportRoutes(
       const participants = await getTicketParticipants(req.params.id);
       const userRankSlugs = req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
       const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       const permissions = req.session.user.permissions || [];
       const canEscalate = userHasPermissionNode(permissions, "zander.web.ticket.escalate");
       const isParticipantUser = participants.users.some(
@@ -546,7 +557,7 @@ export default function supportRoutes(
         return res.redirect("/support");
       }
       const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       const username = req.session.user.username || `User ${req.session.user.userId}`;
 
       if (!isOwner && !isStaff) {
@@ -656,7 +667,7 @@ export default function supportRoutes(
         return res.redirect("/support");
       }
 
-      if (!req.session.user.isStaff) {
+      if (!(await isTicketStaff(req, ticket))) {
         setBannerCookie("danger", "Only staff can reassign tickets.", res);
         return res.redirect(`/support/ticket/${req.params.id}`);
       }
@@ -730,7 +741,7 @@ export default function supportRoutes(
         setBannerCookie("warning", "That ticket could not be found.", res);
         return res.redirect("/support");
       }
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       const permissions = req.session.user.permissions || [];
 
       if (!isStaff || !userHasPermissionNode(permissions, "zander.web.ticket.escalate")) {
@@ -797,7 +808,7 @@ export default function supportRoutes(
         setBannerCookie("warning", "That ticket could not be found.", res);
         return res.redirect("/support");
       }
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       if (!isStaff) {
         setBannerCookie("danger", "You do not have permission to lock this ticket.", res);
         return res.redirect(`/support/ticket/${req.params.id}`);
@@ -865,7 +876,7 @@ export default function supportRoutes(
       const participants = await getTicketParticipants(req.params.id);
       const userRankSlugs = req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
       const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       const isParticipantUser = participants.users.some(
         (participant) => participant.userId === req.session.user.userId
       );
@@ -963,7 +974,7 @@ export default function supportRoutes(
       const participants = await getTicketParticipants(req.params.id);
       const userRankSlugs = req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
       const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       const isParticipantUser = participants.users.some(
         (participant) => participant.userId === req.session.user.userId
       );
@@ -1054,7 +1065,7 @@ export default function supportRoutes(
       const participants = await getTicketParticipants(req.params.id);
       const userRankSlugs = req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
       const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       const isParticipantUser = participants.users.some(
         (participant) => participant.userId === req.session.user.userId
       );
@@ -1150,7 +1161,7 @@ export default function supportRoutes(
       const participants = await getTicketParticipants(req.params.id);
       const userRankSlugs = req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
       const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
-      const isStaff = req.session.user.isStaff;
+      const isStaff = await isTicketStaff(req, ticket);
       const isParticipantUser = participants.users.some(
         (participant) => participant.userId === req.session.user.userId
       );

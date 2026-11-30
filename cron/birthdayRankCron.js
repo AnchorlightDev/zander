@@ -27,6 +27,7 @@ import { sendWebhookMessage } from "../lib/discord/webhooks.mjs";
 
 const require = createRequire(import.meta.url);
 const config = require("../lib/config/config.cjs");
+const features = require("../lib/config/features.cjs");
 
 const settings = config.birthday || {};
 const RANK_GROUP = String(settings.rankGroup || "").trim();
@@ -184,6 +185,9 @@ export async function runBirthdayRankCheck(now = new Date()) {
 
 if (ENABLED) {
   cron.schedule("5 * * * *", async () => {
+    // The Birthday module switch (/dashboard/modules) is read each run so
+    // turning it off stops grants without a restart.
+    if (!features.birthday) return;
     try {
       await runBirthdayRankCheck(new Date());
     } catch (error) {

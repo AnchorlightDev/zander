@@ -5,6 +5,7 @@
  */
 
 import cron from "node-cron";
+import { createRequire } from "module";
 import {
   getTemplatesDueForGeneration,
   generateDraftFromTemplate,
@@ -13,7 +14,12 @@ import {
   cleanupStaleTemplateEvents,
 } from "../services/eventTemplateService.js";
 
+const require = createRequire(import.meta.url);
+const features = require("../lib/config/features.cjs");
+
 const eventTemplateCronTask = cron.schedule("0 * * * *", async () => {
+  // With the Events module switched off, generate no drafts and clean up nothing.
+  if (!features.events) return;
   // Draft generation
   try {
     const templates = await getTemplatesDueForGeneration();
