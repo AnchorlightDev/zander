@@ -410,6 +410,7 @@ export async function getWebstoreItems(preferredCurrency = null) {
       return {
         slug: p.id,
         stripePriceId: p.id,
+        stripeProductId: p.product?.id || null,
         displayName: p.product?.name || p.nickname || p.id,
         description: p.product?.description || "",
         imageUrl: p.product?.images?.[0] || null,
@@ -1839,6 +1840,51 @@ export async function updateCommand(commandId, { action, commandType, commandTem
       commandId,
     ]
   );
+}
+
+/**
+ * Copy a price's commands and storefront settings onto a replacement price
+ * (a price change makes a new Stripe price; see lib/webstore/stripeAdmin.mjs).
+ * The old price keeps its own rows, so purchases already on it still fulfil.
+ */
+export async function copyPriceConfiguration(fromPriceId, toPriceId) {
+  return withPoolTransaction(async (q) => {
+    const commands = await q(
+      `INSERT INTO webstoreStripeCommands (stripePriceId, action, commandType, commandTemplate, serverSlug, sortOrder)
+       SELECT ?, action, commandType, commandTemplate, serverSlug, sortOrder
+         FROM webstoreStripeCommands WHERE stripePriceId = ?`,
+      [toPriceId, fromPriceId]
+    );
+    await q(
+      `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder)
+       SELECT ?, categoryId, categoryManual, visible, sortOrder
+         FROM webstoreItemSettings WHERE stripePriceId = ?`,
+      [toPriceId, fromPriceId]
+    );
+    // Point what refers to the product at the new price: rank catalogue
+    // entries (/ranks) and scheduled show/hide steps.
+    const catalogue = await q(
+      `SELECT id, stripePriceIds FROM rankCatalog WHERE JSON_CONTAINS(stripePriceIds, JSON_QUOTE(?))`,
+      [fromPriceId]
+    );
+    for (const row of catalogue) {
+      const ids = typeof row.stripePriceIds === "string" ? JSON.parse(row.stripePriceIds) : row.stripePriceIds || [];
+      const next = [...new Set(ids.map((id) => (id === fromPriceId ? toPriceId : id)))];
+      await q(`UPDATE rankCatalog SET stripePriceIds = ? WHERE id = ?`, [JSON.stringify(next), row.id]);
+    }
+    const jobs = await q(
+      `UPDATE scheduled_job_actions
+          SET payload = JSON_SET(payload, '$.stripePriceId', ?)
+        WHERE actionType = 'webstore_visibility'
+          AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.stripePriceId')) = ?`,
+      [toPriceId, fromPriceId]
+    );
+    return {
+      commandsCopied: commands?.affectedRows || 0,
+      rankCatalogEntries: catalogue.length,
+      scheduledSteps: jobs?.affectedRows || 0,
+    };
+  });
 }
 
 export async function deleteCommand(commandId) {

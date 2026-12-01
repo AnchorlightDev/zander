@@ -645,6 +645,12 @@ model reports {
   reportReasonEvidence  String?  @db.MediumText
   reportPlatform        String   @db.VarChar(10)
   reportDateTime        DateTime @default(now())
+  status                String   @default("open") @db.VarChar(16)
+  handledBy             Int?
+  handledAt             DateTime? @db.DateTime(3)
+  resolutionNote        String?  @db.Text
+
+  @@index([status, reportDateTime], map: "reports_status_idx")
 }
 
 model vault {
