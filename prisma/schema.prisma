@@ -441,6 +441,8 @@ model announcements {
   countdownFinishedText String?           @db.VarChar(512)
   /// tip only: JSON array of lower-case Velocity server names; NULL/[] = all servers.
   targetServers      Json?
+  /// web only: banner appearance (lib/announcementBannerStyle.mjs); NULL = default info banner.
+  bannerStyle        Json?
   startDate          DateTime?
   endDate            DateTime?
   updatedDate        DateTime?

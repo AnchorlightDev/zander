@@ -118,7 +118,20 @@
   <%- include("../../admin/_footer.ejs") %>
 </div>
 
+<link rel="stylesheet" href="/css/announcementBanner.css">
 <style>
+.banner-preview { border:1px solid #ddd; border-radius:6px; overflow:hidden; margin-bottom:1rem; background:#fff; }
+.banner-preview-label { font-size:12px; color:#666; padding:4px 10px; background:#f6f7f7; border-bottom:1px solid #ddd; }
+.banner-preview .announcementWebBanner-cta { pointer-events:none; }
+.theme-swatches { display:flex; flex-wrap:wrap; gap:8px; }
+.theme-swatch { position:relative; display:flex; align-items:center; gap:6px; border:2px solid #ddd; border-radius:20px; padding:4px 10px 4px 4px; cursor:pointer; font-size:13px; background:#fff; }
+.theme-swatch input { position:absolute; opacity:0; pointer-events:none; }
+.theme-swatch .dot { width:20px; height:20px; border-radius:50%; border:1px solid rgba(0,0,0,.15); }
+.theme-swatch:has(input:checked) { border-color:#2271b1; background:#eef6fc; }
+.theme-swatch:has(input:focus-visible) { outline:2px solid #2271b1; outline-offset:2px; }
+.icon-picks { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.icon-picks button { width:34px; height:34px; }
+.icon-picks button.active { background:#2271b1; color:#fff; border-color:#2271b1; }
 .wiz-steps .wiz-step { padding:6px 12px; border-radius:20px; background:#eee; color:#666; font-size:13px; }
 .wiz-steps .wiz-step.active { background:#2271b1; color:#fff; }
 .wiz-steps .wiz-step.done { background:#c5e5c8; color:#13611b; }
@@ -143,6 +156,7 @@
   const STATE = <%- JSON.stringify(wizardState).replace(/</g, '\\u003c') %>;
   const TIP_SERVERS = <%- JSON.stringify(servers || []).replace(/</g, '\\u003c') %>;
   const HOLOGRAMS_ENABLED = <%= hologramsEnabled ? 'true' : 'false' %>;
+  const BANNER = <%- JSON.stringify(bannerOptions || {}).replace(/</g, '\\u003c') %>;
 
   const COLOURS = [
     ['&0','#000000','#fff'],['&1','#0000AA','#fff'],['&2','#00AA00','#fff'],['&3','#00AAAA','#fff'],
@@ -163,7 +177,7 @@
   const ORDER = ['web', 'popup', 'tip', 'motd', 'hologram'];
 
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 
   // ── date helpers ──────────────────────────────────────────────────────────
   function isoToLocalInput(iso) {
@@ -287,6 +301,105 @@
     return `<div class="mb-3"><label class="form-label">${label}</label>${html}${hint ? `<small class="text-muted d-block">${hint}</small>` : ''}</div>`;
   }
 
+  // ── Website banner appearance ──────────────────────────────────────────────
+  // Mirrors views/partials/announcementWeb.ejs so the preview is what visitors see.
+  const THEME_DOTS = {
+    info: '#e8f0fe', brand: '#2f508c', success: '#1e8e4e', warning: '#e0a100',
+    danger: '#b4232f', festive: 'linear-gradient(135deg,#b3202c 50%,#1f6b3a 50%)', dark: '#1d2230',
+    custom: 'conic-gradient(#f44,#fd4,#4d4,#4df,#44f,#f4f,#f44)',
+  };
+  const HEX = /^#[0-9a-f]{6}$/i;
+  function contrastText(hex) {
+    if (!HEX.test(hex || '')) return '#111111';
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#111111' : '#ffffff';
+  }
+  function cleanIcon(v) {
+    const name = String(v || '').trim().toLowerCase().replace(/^(fa[srb]?|fa-solid|fa-regular|fa-brands)\s+/, '').replace(/^fa-/, '');
+    return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) ? name : '';
+  }
+  function bannerFields(style) {
+    const theme = (BANNER.themes || []).includes(style.theme) ? style.theme : 'info';
+    const icon = style.icon || '';
+    const swatches = (BANNER.themes || []).map((t) => `<label class="theme-swatch">
+        <input type="radio" name="fld-web-theme" id="fld-web-theme-${t}" value="${t}" ${t === theme ? 'checked' : ''}>
+        <span class="dot" style="background:${THEME_DOTS[t]}"></span>${esc((BANNER.themeLabels || {})[t] || t)}</label>`).join('');
+    const picks = (BANNER.icons || []).map((i) => `<button type="button" class="btn btn-sm btn-outline-secondary${i === icon ? ' active' : ''}" data-icon-pick="${i}" title="${i}" aria-label="Icon: ${i}"><i class="fa-solid fa-${i}" aria-hidden="true"></i></button>`).join('');
+    const bg = HEX.test(style.background || '') ? style.background : '#2f508c';
+    const fg = HEX.test(style.textColour || '') ? style.textColour : '';
+    return `<div class="banner-preview"><div class="banner-preview-label">Preview</div><div id="web-banner-preview"></div></div>
+      <div class="mb-3"><span class="form-label d-block">Colour theme</span><div class="theme-swatches" role="radiogroup" aria-label="Colour theme">${swatches}</div></div>
+      <div id="fld-web-custom" class="row mb-3 ${theme === 'custom' ? '' : 'd-none'}">
+        <div class="col-sm-6"><label class="form-label" for="fld-web-bg">Background</label>
+          <input type="color" class="form-control form-control-color" id="fld-web-bg" value="${bg}"></div>
+        <div class="col-sm-6"><label class="form-label" for="fld-web-fg">Text</label>
+          <div class="d-flex align-items-center gap-2"><input type="color" class="form-control form-control-color" id="fld-web-fg" value="${fg || '#ffffff'}" ${fg ? '' : 'disabled'}>
+          <div class="form-check mb-0"><input class="form-check-input" type="checkbox" id="fld-web-fg-auto" ${fg ? '' : 'checked'}><label class="form-check-label" for="fld-web-fg-auto">Automatic</label></div></div></div>
+      </div>
+      <div class="mb-3"><label class="form-label" for="fld-web-icon">Icon <span class="text-muted">(optional)</span></label>
+        <input type="text" class="form-control" id="fld-web-icon" maxlength="40" value="${esc(icon)}" placeholder="None, or a Font Awesome name like gift">
+        <div class="icon-picks">${picks}</div>
+        <small class="text-muted d-block">Pick one, or type any <a href="https://fontawesome.com/search?o=r&amp;m=free&amp;s=solid" target="_blank" rel="noopener">Font Awesome solid icon</a> name. Leave blank for none.</small></div>
+      <div class="row">
+        <div class="col-md-6">${field('Heading <span class="text-muted">(optional)</span>', `<input type="text" id="fld-web-title" class="form-control" maxlength="${(BANNER.limits || {}).title || 80}" value="${esc(style.title || '')}" placeholder="e.g. Secret Santa is open!">`, 'Shown in bold before the message.')}</div>
+        <div class="col-md-6">${field('Button text', `<input type="text" id="fld-web-btn" class="form-control" maxlength="${(BANNER.limits || {}).buttonText || 40}" value="${esc(style.buttonText || '')}" placeholder="Learn more">`, 'Shown when the banner has a link.')}</div>
+      </div>
+      <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="fld-web-dismiss" ${style.dismissible === false ? '' : 'checked'}>
+        <label class="form-check-label" for="fld-web-dismiss">Visitors can close it</label>
+        <small class="text-muted d-block">Turn off for notices everyone must keep seeing, like maintenance.</small></div>`;
+  }
+  function readBannerStyle() {
+    const checked = document.querySelector('input[name="fld-web-theme"]:checked');
+    const theme = checked ? checked.value : 'info';
+    const auto = $('fld-web-fg-auto');
+    return {
+      theme,
+      icon: cleanIcon($('fld-web-icon').value),
+      title: $('fld-web-title').value.trim(),
+      buttonText: $('fld-web-btn').value.trim(),
+      background: theme === 'custom' ? $('fld-web-bg').value : '',
+      textColour: theme === 'custom' && auto && !auto.checked ? $('fld-web-fg').value : '',
+      dismissible: $('fld-web-dismiss').checked,
+    };
+  }
+  function renderBannerPreview() {
+    const box = $('web-banner-preview');
+    if (!box) return;
+    const s = readBannerStyle();
+    const body = ($('fld-web-msg') || {}).value || 'Your message appears here.';
+    const link = (($('fld-web-link') || {}).value || '').trim();
+    let vars = '';
+    if (s.theme === 'custom' && HEX.test(s.background)) vars = `--ann-bg:${s.background};--ann-fg:${s.textColour || contrastText(s.background)};`;
+    box.innerHTML = `<div class="announcementWebBanner announcementWebBanner--${s.theme}" style="${vars}">
+      <div class="announcementWebBanner-inner">
+        ${s.icon ? `<span class="announcementWebBanner-icon" aria-hidden="true"><i class="fa-solid fa-${s.icon}"></i></span>` : ''}
+        <div class="announcementWebBanner-body">${s.title ? `<strong class="announcementWebBanner-title">${esc(s.title)}</strong>` : ''}<span class="announcementWebBanner-text">${esc(body)}</span></div>
+        ${link ? `<span class="announcementWebBanner-cta">${esc(s.buttonText || 'Learn more')}<i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>` : ''}
+      </div>
+      ${s.dismissible ? '<span class="announcementWebBanner-dismiss" aria-hidden="true"><i class="fa-solid fa-xmark"></i></span>' : ''}
+    </div>`;
+  }
+  function wireBanner(pane) {
+    const refresh = () => {
+      const s = readBannerStyle();
+      pane.querySelector('#fld-web-custom').classList.toggle('d-none', s.theme !== 'custom');
+      const auto = pane.querySelector('#fld-web-fg-auto');
+      pane.querySelector('#fld-web-fg').disabled = auto.checked;
+      pane.querySelectorAll('[data-icon-pick]').forEach((b) => b.classList.toggle('active', b.dataset.iconPick === s.icon));
+      renderBannerPreview();
+    };
+    pane.addEventListener('input', refresh);
+    pane.addEventListener('change', refresh);
+    pane.querySelectorAll('[data-icon-pick]').forEach((b) => b.addEventListener('click', () => {
+      const input = pane.querySelector('#fld-web-icon');
+      input.value = input.value === b.dataset.iconPick ? '' : b.dataset.iconPick;
+      refresh();
+    }));
+    // The pane is attached after buildPane returns; render once it is in the page.
+    setTimeout(refresh, 0);
+  }
+
   function buildPane(p, visible) {
     const meta = PLATFORM_META[p];
     const st = STATE.platforms[p];
@@ -312,6 +425,7 @@
     if (p === 'web' || p === 'popup' || p === 'tip' || p === 'hologram') {
       html += field('Link (optional)', `<input type="text" id="fld-${p}-link" class="form-control" value="${esc(st.link || '')}" placeholder="/store, https://...">`);
     }
+    if (p === 'web') html += bannerFields(st.bannerStyle || {});
     if (p === 'tip') {
       const chosen = new Set((st.targetServers || []).map((s) => String(s).toLowerCase()));
       // Keep any saved target that is no longer in the server list, so editing doesn't silently drop it.
@@ -370,6 +484,8 @@
     msg.addEventListener('input', update);
     update();
 
+    if (p === 'web') wireBanner(pane);
+
     // countdown toggle
     const cdOn = pane.querySelector('#fld-holo-cd-on');
     if (cdOn) cdOn.addEventListener('change', () => pane.querySelector('#fld-holo-cd-wrap').classList.toggle('d-none', !cdOn.checked));
@@ -401,6 +517,7 @@
     else st.body = g(`fld-${p}-msg`) ?? st.body;
     const link = g(`fld-${p}-link`); if (link !== undefined) st.link = link;
     if (p === 'popup') { st.popupButtonText = g('fld-popup-btn') ?? ''; st.popupImageUrl = g('fld-popup-img') ?? ''; }
+    if (p === 'web' && document.getElementById('fld-web-theme-info')) st.bannerStyle = readBannerStyle();
     if (p === 'tip') {
       const all = document.getElementById('fld-tip-all');
       if (all) {
@@ -470,6 +587,7 @@
       if (PLATFORM_META[p].colour) row.colourMessageFormat = st.colourMessageFormat || '';
       else row.body = st.body || '';
       if (p === 'popup') { row.popupButtonText = st.popupButtonText || null; row.popupImageUrl = st.popupImageUrl || null; }
+      if (p === 'web') row.bannerStyle = st.bannerStyle || null;
       if (p === 'tip') row.targetServers = (st.targetServers || []).length ? st.targetServers : null;
       if (p === 'hologram') {
         row.hologramGroup = st.hologramGroup || 'default';

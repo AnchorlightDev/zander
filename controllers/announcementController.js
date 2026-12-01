@@ -1,5 +1,6 @@
 import db, { withPoolTransaction } from "./databaseController.js";
 import { moveIdInOrder } from "../lib/hologramOrder.mjs";
+import { resolveBannerStyle } from "../lib/announcementBannerStyle.mjs";
 
 function queryDb(sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -35,7 +36,7 @@ export async function getWebAnnouncement() {
           AND (endDate IS NULL OR endDate >= UTC_TIMESTAMP(3))
         ORDER BY RAND() LIMIT 1`
     );
-    _webAnnouncementCache = rows.length > 0 ? rows[0] : null;
+    _webAnnouncementCache = rows.length > 0 ? { ...rows[0], banner: resolveBannerStyle(rows[0].bannerStyle) } : null;
     _webAnnouncementExpiry = now + WEB_ANNOUNCEMENT_TTL_MS;
     return _webAnnouncementCache;
   } catch (error) {
