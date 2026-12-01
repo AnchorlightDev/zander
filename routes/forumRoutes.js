@@ -47,8 +47,7 @@ import {
 } from "../services/rankMetaService.js";
 import { buildLockCopy, isSupporterEvent } from "../lib/eventAccess.js";
 import { getWebAnnouncement } from "../controllers/announcementController.js";
-import { MessageBuilder, Webhook } from "discord-webhook-node";
-import { sendWebhookMessage } from "../lib/discord/webhooks.mjs";
+import { sendForumLog, stripHtmlAndTruncate } from "../lib/forums/forumLog.mjs";
 import { hasActiveWebBan } from "../controllers/discordPunishmentController.js";
 import {
   addReaction,
@@ -221,58 +220,8 @@ function buildPostPermalink(req, discussion, postId) {
   return `${baseUrl}/forums/discussion/${discussion.discussionId}${slug}#post-${postId}`;
 }
 
-const FORUM_LOG_COLORS = {
-  create: 0x22c55e,   // green
-  reply: 0x3b82f6,    // blue
-  edit: 0xf59e0b,     // amber
-  delete: 0xef4444,   // red
-  lock: 0xf97316,     // orange
-  unlock: 0x22c55e,   // green
-  sticky: 0xa855f7,   // purple
-  unsticky: 0x6b7280, // gray
-  archive: 0x64748b,  // slate
-  unarchive: 0x22c55e,// green
-  report: 0xdc2626,   // red
-};
-
-function stripHtmlAndTruncate(html, maxLength = 200) {
-  if (!html) return "";
-  // Limit input length before applying regex to prevent ReDoS
-  const capped = String(html).slice(0, 50_000);
-  const text = capped
-    .replace(/<[^>]{0,2000}>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (text.length <= maxLength) return text;
-  return text.slice(0, maxLength) + "…";
-}
-
-function sendForumLog(config, { action, title, description, url, avatarUrl, fields }) {
-  const webhookUrl = config.discord?.webhooks?.forumLog;
-  if (!webhookUrl) return;
-
-  try {
-    const hook = new Webhook(webhookUrl);
-    const embed = new MessageBuilder()
-      .setTitle(title)
-      .setColor(FORUM_LOG_COLORS[action] || 0x6b7280)
-      .setTimestamp();
-
-    if (description) embed.setDescription(description);
-    if (url) embed.setURL(url);
-    if (avatarUrl) embed.setThumbnail(avatarUrl);
-    if (fields) {
-      fields.forEach(([name, value, inline]) => {
-        if (value) embed.addField(name, value, inline ?? true);
-      });
-    }
-
-    sendWebhookMessage(hook, embed, { context: `forums#${action}` });
-  } catch (err) {
-    console.error("Failed to send forum log webhook", err);
-  }
-}
+// The forum log (Discord webhook) lives in lib/forums/forumLog.mjs, shared
+// with the MCP tools, scheduler actions and the scheduled-publish cron.
 
 /**
  * Render the right thing when someone cannot view a forum category.
