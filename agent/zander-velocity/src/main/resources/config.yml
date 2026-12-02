@@ -1,4 +1,4 @@
-config-version: 1
+config-version: 2
 
 BaseAPIURL: "http://localhost:8080/api"
 APIKey: "KEY"
@@ -17,3 +17,8 @@ hub-bridge:
   logging:
     malformed-messages: true
     denied-source-servers: true
+
+executor-bridge:
+  enabled: true
+  slug: proxy
+  poll-interval-seconds: 4

@@ -28,6 +28,7 @@ import dev.anchorlight.zander.velocity.events.session.UserOnSwitch;
 import dev.anchorlight.zander.velocity.util.PerKeySerialExecutor;
 import dev.anchorlight.zander.velocity.util.announcement.TipChatter;
 import dev.anchorlight.zander.velocity.util.api.Heartbeat;
+import dev.anchorlight.zander.velocity.util.api.BridgeProcessor;
 import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
 import org.slf4j.Logger;
 
@@ -131,6 +132,10 @@ public class ZanderVelocityMain {
 
         // Start the Heartbeat task
         Heartbeat.startHeartbeatTask();
+
+        // Start the executor bridge poller: drains tasks queued for the proxy
+        // (network broadcasts, proxy-run commands) which otherwise never run.
+        BridgeProcessor.start();
 
         // Start the Announcement Tip task
         TipChatter.startAnnouncementTipTask();
