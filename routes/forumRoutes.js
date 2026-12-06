@@ -1286,7 +1286,7 @@ export default function forumRoutes(
       });
 
       // Editable time poll metadata (the slot grid itself is not editable here).
-      if ("timePollQuestion" in req.body || "timePollAllowMaybe" in req.body || "timePollClose" in req.body || "timePollReopen" in req.body || "timePollSlotMinutes" in req.body) {
+      if ("timePollQuestion" in req.body || "timePollAllowMaybe" in req.body || "timePollCloseAt" in req.body || "timePollSlotMinutes" in req.body) {
         try {
           const tp = await getTimePollByDiscussionId(discussionId, null);
           if (tp) {
@@ -1296,8 +1296,10 @@ export default function forumRoutes(
             };
             const q = (req.body.timePollQuestion || "").trim();
             if (q) fields.question = q;
-            if (req.body.timePollClose === "1" && tp.isOpen) fields.expiresAt = new Date();
-            if (req.body.timePollReopen === "1" && !tp.isOpen) fields.expiresAt = null;
+            if ("timePollCloseAt" in req.body) {
+              const v = (req.body.timePollCloseAt || "").trim();
+              fields.expiresAt = v || null;
+            }
             await updateTimePollMeta(tp.timePollId, fields);
 
             // Changing the slot size regenerates the grid and resets responses.
