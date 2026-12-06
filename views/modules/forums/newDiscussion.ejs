@@ -172,14 +172,27 @@
                   </div>
                 </div>
 
-                <div class="row g-3 mb-3">
-                  <div class="col-sm-4">
-                    <label class="form-label" for="timePollStart">Day window start</label>
-                    <input type="time" class="form-control" id="timePollStart" name="timePollStart" value="18:00">
+                <div class="mb-2">
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="timePollRestrictHours" value="1">
+                    <label class="form-check-label" for="timePollRestrictHours">Restrict to certain hours of the day</label>
+                    <div class="form-text">Leave unticked to cover the whole day.</div>
                   </div>
-                  <div class="col-sm-4">
-                    <label class="form-label" for="timePollEnd">Day window end</label>
-                    <input type="time" class="form-control" id="timePollEnd" name="timePollEnd" value="22:00">
+                </div>
+                <input type="hidden" id="timePollStart" name="timePollStart" value="00:00">
+                <input type="hidden" id="timePollEnd" name="timePollEnd" value="24:00">
+                <div class="row g-3 mb-3">
+                  <div class="col-sm-8 d-none" id="timePollHours">
+                    <div class="row g-3">
+                      <div class="col-6">
+                        <label class="form-label" for="timePollStartInput">Day window start</label>
+                        <input type="time" class="form-control" id="timePollStartInput" value="18:00">
+                      </div>
+                      <div class="col-6">
+                        <label class="form-label" for="timePollEndInput">Day window end</label>
+                        <input type="time" class="form-control" id="timePollEndInput" value="22:00">
+                      </div>
+                    </div>
                   </div>
                   <div class="col-sm-4">
                     <label class="form-label" for="timePollGran">Slot size</label>
@@ -388,22 +401,39 @@
     }
 
     const $ = (id) => document.getElementById(id);
+    const restrict = $('timePollRestrictHours');
+    const hoursWrap = $('timePollHours');
+    const startHidden = $('timePollStart'), endHidden = $('timePollEnd');
+    const startInput = $('timePollStartInput'), endInput = $('timePollEndInput');
+    function syncHours() {
+      if (restrict && restrict.checked) {
+        hoursWrap.classList.remove('d-none');
+        startHidden.value = startInput.value || '00:00';
+        endHidden.value = endInput.value || '24:00';
+      } else {
+        if (hoursWrap) hoursWrap.classList.add('d-none');
+        startHidden.value = '00:00';
+        endHidden.value = '24:00';
+      }
+    }
     function preview() {
       const from = $('timePollFrom').value, to = $('timePollTo').value;
-      const st = $('timePollStart').value, en = $('timePollEnd').value;
+      const st = startHidden.value, en = endHidden.value;
       const gran = parseInt($('timePollGran').value, 10) || 30;
       const out = $('timePollPreview');
-      if (!from || !to || !st || !en) { out.textContent = ''; return; }
+      if (!from || !to) { out.textContent = ''; return; }
       const days = Math.round((new Date(to) - new Date(from)) / 86400000) + 1;
       const [sh, sm] = st.split(':').map(Number);
       const [eh, em] = en.split(':').map(Number);
       const perDay = Math.floor(((eh * 60 + em) - (sh * 60 + sm)) / gran);
       if (days < 1 || perDay < 1) { out.textContent = 'Check the dates and window.'; return; }
-      out.textContent = 'This produces ' + (perDay * days) + ' slots across ' + days + ' day' + (days > 1 ? 's' : '') + '.';
+      const span = (restrict && restrict.checked) ? 'in your chosen hours' : 'across the whole day';
+      out.textContent = 'This produces ' + (perDay * days) + ' slots over ' + days + ' day' + (days > 1 ? 's' : '') + ' (' + span + ').';
     }
-    ['timePollFrom','timePollTo','timePollStart','timePollEnd','timePollGran'].forEach((id) => {
-      const el = $(id); if (el) el.addEventListener('input', preview);
-    });
+    if (restrict) restrict.addEventListener('change', () => { syncHours(); preview(); });
+    [startInput, endInput].forEach((el) => { if (el) el.addEventListener('input', () => { syncHours(); preview(); }); });
+    ['timePollFrom','timePollTo','timePollGran'].forEach((id) => { const el = $(id); if (el) el.addEventListener('input', preview); });
+    syncHours();
     preview();
   })();
 </script>
