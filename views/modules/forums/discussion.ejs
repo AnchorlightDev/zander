@@ -297,6 +297,13 @@
                           <select class="form-select form-select-sm" data-tz-select></select>
                         </div>
 
+                        <% if (timePoll.expiresAt) { %>
+                        <p class="small text-muted mb-3">
+                          <i class="fa-solid fa-clock me-1"></i>
+                          <% if (timePoll.isOpen) { %>Closes <span data-relative-time="<%= new Date(timePoll.expiresAt).toISOString() %>" data-relative-format="datetime"></span><% } else { %>Closed <span data-relative-time="<%= new Date(timePoll.expiresAt).toISOString() %>" data-relative-format="datetime"></span><% } %>
+                        </p>
+                        <% } %>
+
                         <% if (currentUser && timePoll.viewerCanRespond) { %>
                           <div class="forums-tpoll-ctrls">
                             <div class="forums-tpoll-vtog" data-vtog>
