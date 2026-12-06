@@ -226,6 +226,127 @@
                   </div>
                 </div>
 
+                  <% if (post.isOriginal && typeof timePoll !== 'undefined' && timePoll) { %>
+                    <style>
+                     .forums-tpoll{border:1px solid #e3e6ea;border-radius:10px;overflow:hidden;background:#fff}
+                     .forums-tpoll-header{padding:14px 16px;border-bottom:1px solid #eef0f2}
+                     .forums-tpoll-badge{font-size:.72rem;font-weight:700;padding:.15rem .5rem;border-radius:999px;border:1px solid}
+                     .forums-tpoll-badge.open{color:#198754;border-color:#19875455;background:#19875412}
+                     .forums-tpoll-badge.closed{color:#6c757d;border-color:#6c757d55;background:#6c757d12}
+                     .forums-tpoll-q{font-size:1.05rem;font-weight:600;margin:.4rem 0 0}
+                     .forums-tpoll-body{padding:14px 16px}
+                     .forums-tpoll-tzbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;background:#f6f8fa;border:1px solid #e3e6ea;border-radius:8px;padding:.5rem .75rem;margin-bottom:.75rem;font-size:.85rem;color:#57606a}
+                     .forums-tpoll-tzbar select{margin-left:auto;max-width:260px}
+                     .forums-tpoll-ctrls{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:.75rem}
+                     .forums-tpoll-vtog{display:flex;border:1px solid #d0d7de;border-radius:8px;overflow:hidden}
+                     .forums-tpoll-vtog button{border:0;background:#fff;color:#57606a;font-weight:600;font-size:.8rem;padding:.4rem .8rem;cursor:pointer}
+                     .forums-tpoll-vtog button.sel{background:#eef1f4;color:#24292f}
+                     .forums-tpoll-brush{display:flex;gap:.35rem;align-items:center;margin-left:auto}
+                     .forums-tpoll-bb{border:1px solid #d0d7de;background:#fff;color:#57606a;font-weight:600;font-size:.8rem;padding:.35rem .6rem;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:.4rem}
+                     .forums-tpoll-bb .sq{width:12px;height:12px;border-radius:3px;border:1px solid #d0d7de}
+                     .forums-tpoll-bb .sq.free{background:#198754}.forums-tpoll-bb .sq.maybe{background:#ffc107}.forums-tpoll-bb .sq.none{background:#fff}
+                     .forums-tpoll-bb.sel{background:#eef1f4;color:#24292f;border-color:#198754}
+                     .forums-tpoll-day{margin-bottom:.8rem}
+                     .forums-tpoll-daylabel{font-size:.8rem;color:#57606a;font-weight:600;margin-bottom:.3rem}
+                     .forums-tpoll-track{position:relative;height:50px;background:#f8f9fa;border:1px solid #e3e6ea;border-radius:8px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+                     .forums-tpoll-track .tk{position:absolute;top:0;bottom:16px;width:1px;background:#e3e6ea}
+                     .forums-tpoll-track .kl{position:absolute;bottom:2px;transform:translateX(-50%);font-size:.62rem;color:#8c959f}
+                     .forums-tpoll-track .sg{position:absolute;top:0;bottom:16px;border-right:1px solid #fff;cursor:pointer}
+                     .forums-tpoll-track .sg.free{background:#198754}
+                     .forums-tpoll-track .sg.maybe{background:#ffc107}
+                     .forums-tpoll-gridwrap{overflow-x:auto}
+                     .forums-tpoll-grid{border-collapse:collapse;width:100%;min-width:380px;user-select:none;touch-action:none}
+                     .forums-tpoll-grid th,.forums-tpoll-grid td{border:1px solid #e3e6ea;text-align:center}
+                     .forums-tpoll-grid thead th{padding:.4rem .3rem;font-size:.72rem;color:#57606a;background:#f6f8fa}
+                     .forums-tpoll-grid th.rh{padding:.2rem .5rem;font-size:.68rem;color:#8c959f;background:#f6f8fa;white-space:nowrap}
+                     .forums-tpoll-grid td.c{height:28px;cursor:pointer;background:#fff}
+                     .forums-tpoll-grid td.c.free{background:#198754}
+                     .forums-tpoll-grid td.c.maybe{background:#ffc107}
+                     .forums-tpoll-grid td.e{background:#f1f3f5}
+                     .forums-tpoll-heat{border-collapse:collapse;width:100%;min-width:360px}
+                     .forums-tpoll-heat th,.forums-tpoll-heat td{border:1px solid #e3e6ea;text-align:center}
+                     .forums-tpoll-heat thead th{padding:.4rem .3rem;font-size:.72rem;color:#57606a;background:#f6f8fa}
+                     .forums-tpoll-heat th.rh{padding:.2rem .5rem;font-size:.68rem;color:#8c959f;background:#f6f8fa;white-space:nowrap}
+                     .forums-tpoll-heat td.h{height:28px;font-size:.72rem;font-weight:700;cursor:pointer}
+                     .forums-tpoll-heat td.e{background:#f1f3f5}
+                     .forums-tpoll-best{border:1px solid #e3e6ea;border-radius:9px;padding:.6rem .7rem;margin-bottom:.5rem;background:#f8f9fa}
+                     .forums-tpoll-best.top{border-color:#19875455;background:#19875410}
+                     .forums-tpoll-best .bh{display:flex;align-items:center;gap:.4rem;margin-bottom:.35rem}
+                     .forums-tpoll-best .rk{font-size:.68rem;font-weight:800;color:#fff;background:#198754;border-radius:6px;padding:.1rem .4rem}
+                     .forums-tpoll-best .sc{margin-left:auto;font-size:.76rem;color:#57606a}
+                     .forums-tpoll-zl{display:flex;justify-content:space-between;font-size:.78rem;color:#57606a;padding:.05rem 0}
+                     .forums-tpoll-zl b{color:#24292f}
+                     .forums-tpoll-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.3rem}
+                     .forums-tpoll-chip{display:inline-flex;align-items:center;gap:.4rem;background:#f1f3f5;border:1px solid #e3e6ea;border-radius:999px;padding:.15rem .6rem .15rem .2rem;font-size:.75rem;color:#57606a}
+                     .forums-tpoll-chip img{width:20px;height:20px;border-radius:50%}
+                     .forums-tpoll-voters{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}
+                     .forums-tpoll-voters img{width:22px;height:22px;border-radius:50%;border:1px solid #fff}
+                    </style>
+                    <div class="forums-tpoll mt-4" data-discussion-id="<%= discussion.discussionId %>">
+                      <div class="forums-tpoll-header">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                          <h6 class="mb-0"><i class="fa-regular fa-calendar-check me-1"></i>Time poll</h6>
+                          <span class="forums-tpoll-badge <%= timePoll.isOpen ? 'open' : 'closed' %>"><%= timePoll.isOpen ? 'Open' : 'Closed' %></span>
+                        </div>
+                        <p class="forums-tpoll-q"><%= timePoll.question %></p>
+                      </div>
+                      <div class="forums-tpoll-body">
+                        <div class="forums-tpoll-tzbar">
+                          <i class="fa-solid fa-earth-asia"></i>
+                          <span>Showing times in <span class="fw-semibold" data-tz-name>...</span> (read from your browser)</span>
+                          <select class="form-select form-select-sm" data-tz-select></select>
+                        </div>
+
+                        <% if (currentUser && timePoll.viewerCanRespond) { %>
+                          <div class="forums-tpoll-ctrls">
+                            <div class="forums-tpoll-vtog" data-vtog>
+                              <button type="button" data-m="timeline" class="sel">Timeline</button>
+                              <button type="button" data-m="grid">Grid</button>
+                            </div>
+                            <div class="forums-tpoll-brush" data-brush>
+                              <span class="small text-muted">Paint:</span>
+                              <button type="button" class="forums-tpoll-bb sel" data-b="2"><span class="sq free"></span>Free</button>
+                              <% if (timePoll.allowMaybe) { %><button type="button" class="forums-tpoll-bb" data-b="1"><span class="sq maybe"></span>Maybe</button><% } %>
+                              <button type="button" class="forums-tpoll-bb" data-b="0"><span class="sq none"></span>Clear</button>
+                            </div>
+                          </div>
+                          <div data-respond-timeline></div>
+                          <div data-respond-grid style="display:none"><div class="forums-tpoll-gridwrap" data-grid-host></div></div>
+                          <p class="small text-muted mt-2 mb-2" data-respond-hint></p>
+                          <form method="post" action="/forums/discussion/<%= discussion.discussionId %>/timepoll/respond" data-respond-form>
+                            <input type="hidden" name="respondentTimeZone" data-tz-input>
+                            <input type="hidden" name="marks" data-marks-input>
+                            <button type="submit" class="btn btn-main btn-sm"><i class="fa-solid fa-check me-1"></i>Save my availability</button>
+                            <span class="small text-muted ms-2" data-count></span>
+                          </form>
+                          <hr>
+                        <% } %>
+
+                        <h6 class="mb-2"><i class="fa-solid fa-fire me-1"></i>Results <span class="text-muted fw-normal small">(<%= timePoll.totalRespondents %> responded)</span></h6>
+                        <div class="row g-3">
+                          <div class="col-lg-7">
+                            <div class="forums-tpoll-gridwrap"><div data-heat-host></div></div>
+                            <% if (timePoll.showRespondents) { %><p class="small text-muted mt-1 mb-0" data-slot-detail>Click a slot to see who is free.</p><% } %>
+                          </div>
+                          <div class="col-lg-5">
+                            <div class="small text-muted mb-1">Best times</div>
+                            <div data-best-host></div>
+                            <div class="small text-muted mb-1 mt-2">Who responded</div>
+                            <div class="forums-tpoll-chips">
+                              <% timePoll.respondents.forEach(function(r){ %>
+                                <span class="forums-tpoll-chip">
+                                  <% if (r.avatarUrl) { %><img src="<%= r.avatarUrl %>" alt="<%= r.username %>"><% } %>
+                                  <span class="fw-semibold"><%= r.username %></span> &middot; <%= r.zone %>
+                                </span>
+                              <% }); %>
+                              <% if (timePoll.respondents.length === 0) { %><span class="small text-muted">No responses yet.</span><% } %>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <script type="application/json" data-tpoll-json><%- JSON.stringify({slots:timePoll.slots,slotMinutes:timePoll.slotMinutes,allowMaybe:timePoll.allowMaybe,showRespondents:timePoll.showRespondents,isOpen:timePoll.isOpen,canRespond:!!(currentUser&&timePoll.viewerCanRespond),viewer:timePoll.viewer,best:timePoll.best,respondentsBySlot:timePoll.respondentsBySlot,totalRespondents:timePoll.totalRespondents,organizerTimeZone:timePoll.organizerTimeZone}).split('<').join('<') %></script>
+                    </div>
+                  <% } %>
                   <% if (post.isOriginal && typeof poll !== 'undefined' && poll) { %>
                     <div class="forums-poll mt-4">
                       <div class="forums-poll-header">
@@ -992,6 +1113,141 @@
     event.preventDefault();
     toggle(container, target.getAttribute('data-emoji'));
   });
+})();
+</script>
+
+<script>
+(() => {
+  const root = document.querySelector('.forums-tpoll');
+  if (!root) return;
+  const dataEl = root.querySelector('[data-tpoll-json]');
+  let TP; try { TP = JSON.parse(dataEl.textContent); } catch (e) { return; }
+  const slots = TP.slots || [];
+  const ST = { 0: '', 1: 'maybe', 2: 'free' };
+  const ZONES = ["Pacific/Auckland","Australia/Sydney","Asia/Singapore","Asia/Kolkata","Europe/London","UTC","America/New_York","America/Los_Angeles"];
+
+  const myAvail = {};
+  if (TP.viewer && TP.viewer.marks) Object.keys(TP.viewer.marks).forEach((k) => { myAvail[k] = TP.viewer.marks[k]; });
+  let activeBrush = 2, dragging = false, mode = 'timeline';
+
+  const detected = Intl.DateTimeFormat().resolvedOptions().timeZone || TP.organizerTimeZone || 'UTC';
+  const tzSelect = root.querySelector('[data-tz-select]');
+  const tzName = root.querySelector('[data-tz-name]');
+  const tzInput = root.querySelector('[data-tz-input]');
+  const zoneSet = Array.from(new Set([detected].concat(ZONES)));
+  tzSelect.innerHTML = zoneSet.map((z) => '<option' + (z === detected ? ' selected' : '') + '>' + z + '</option>').join('');
+  const zone = () => tzSelect.value;
+  if (tzInput) tzInput.value = detected;
+
+  function parts(iso, z) {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: z, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(iso));
+    const g = (t) => p.find((x) => x.type === t).value;
+    const hh = g('hour') === '24' ? '00' : g('hour');
+    return { dayKey: g('year') + '-' + g('month') + '-' + g('day'), dayLabel: g('weekday') + ' ' + g('day') + ' ' + g('month'), wd: g('weekday'), time: hh + ':' + g('minute'), mins: parseInt(hh, 10) * 60 + parseInt(g('minute'), 10) };
+  }
+  function layout(z) {
+    const meta = slots.map((s) => Object.assign({ slotId: s.slotId }, parts(s.startUtc, z)));
+    const colMap = new Map(), rowMap = new Map();
+    meta.forEach((m) => { colMap.set(m.dayKey, m.dayLabel); rowMap.set(m.mins, m.time); });
+    const cols = [...colMap.keys()].sort(), rows = [...rowMap.keys()].sort((a, b) => a - b), at = {};
+    meta.forEach((m) => { at[m.mins + '|' + m.dayKey] = m; });
+    return { cols, rows, colLabel: colMap, rowLabel: rowMap, at };
+  }
+
+  const canRespond = TP.canRespond;
+  const tlHost = root.querySelector('[data-respond-timeline]');
+  const gridHost = root.querySelector('[data-grid-host]');
+  const countEl = root.querySelector('[data-count]');
+  function stCount() { let y = 0, m = 0; Object.values(myAvail).forEach((v) => { if (+v === 2) y++; else if (+v === 1) m++; }); if (countEl) countEl.textContent = y + ' free, ' + m + ' maybe'; }
+  function paint(el) { const id = el.dataset.sid; myAvail[id] = activeBrush; el.className = (el.classList.contains('sg') ? 'sg ' : 'c ') + ST[activeBrush]; stCount(); }
+
+  function renderTimeline() {
+    const z = zone(); const byDay = new Map();
+    slots.forEach((s) => { const p = parts(s.startUtc, z); if (!byDay.has(p.dayKey)) byDay.set(p.dayKey, { label: p.dayLabel, items: [] }); byDay.get(p.dayKey).items.push({ slotId: s.slotId, mins: p.mins }); });
+    const days = [...byDay.keys()].sort(); let h = '';
+    days.forEach((k) => {
+      const d = byDay.get(k); d.items.sort((a, b) => a.mins - b.mins);
+      const minM = d.items[0].mins, maxM = d.items[d.items.length - 1].mins + TP.slotMinutes;
+      const start = Math.floor(minM / 60) * 60, end = Math.ceil(maxM / 60) * 60, span = Math.max(60, end - start);
+      h += '<div class="forums-tpoll-day"><div class="forums-tpoll-daylabel">' + d.label + '</div><div class="forums-tpoll-track">';
+      for (let t = start; t <= end; t += 60) { const left = (t - start) / span * 100; h += '<div class="tk" style="left:' + left + '%"></div><div class="kl" style="left:' + left + '%">' + String(Math.floor(t / 60) % 24).padStart(2, '0') + ':00</div>'; }
+      d.items.forEach((it) => { const left = (it.mins - start) / span * 100, w = TP.slotMinutes / span * 100, s = myAvail[it.slotId] || 0; h += '<div class="sg ' + ST[s] + '" data-sid="' + it.slotId + '" style="left:' + left + '%;width:' + w + '%"></div>'; });
+      h += '</div></div>';
+    });
+    tlHost.innerHTML = h;
+  }
+  function renderRespondGrid() {
+    const z = zone(), L = layout(z); let h = '<table class="forums-tpoll-grid"><thead><tr><th class="rh"></th>';
+    L.cols.forEach((c) => h += '<th>' + L.colLabel.get(c) + '</th>'); h += '</tr></thead><tbody>';
+    L.rows.forEach((r) => {
+      h += '<tr><th class="rh">' + L.rowLabel.get(r) + '</th>';
+      L.cols.forEach((c) => { const m = L.at[r + '|' + c]; if (!m) { h += '<td class="e"></td>'; } else { const s = myAvail[m.slotId] || 0; h += '<td class="c ' + ST[s] + '" data-sid="' + m.slotId + '"></td>'; } });
+      h += '</tr>';
+    });
+    h += '</tbody></table>'; gridHost.innerHTML = h;
+  }
+  function renderRespond() {
+    if (!canRespond) return;
+    root.querySelector('[data-respond-timeline]').style.display = mode === 'timeline' ? '' : 'none';
+    root.querySelector('[data-respond-grid]').style.display = mode === 'grid' ? '' : 'none';
+    if (mode === 'timeline') renderTimeline(); else renderRespondGrid();
+    const hint = root.querySelector('[data-respond-hint]');
+    if (hint) hint.textContent = (mode === 'timeline' ? 'Drag across a day to mark a block. ' : 'Tap or drag across cells. ') + 'Times shown in ' + zone() + '.';
+    if (tzInput) tzInput.value = zone();
+    stCount();
+  }
+
+  function dStart(e) { const t = e.target.closest('[data-sid]'); if (!t) return; dragging = true; paint(t); e.preventDefault(); }
+  function dMove(e) { if (!dragging) return; const p = e.touches && e.touches[0] ? e.touches[0] : e; const el = document.elementFromPoint(p.clientX, p.clientY); const t = el && el.closest && el.closest('[data-sid]'); if (t && root.contains(t)) paint(t); }
+  function dEnd() { dragging = false; }
+  if (canRespond) {
+    [tlHost, gridHost].forEach((c) => { if (!c) return; c.addEventListener('pointerdown', dStart); c.addEventListener('touchstart', dStart, { passive: false }); c.addEventListener('touchmove', (e) => { if (dragging) e.preventDefault(); }, { passive: false }); });
+    window.addEventListener('pointermove', dMove); window.addEventListener('touchmove', dMove, { passive: false });
+    window.addEventListener('pointerup', dEnd); window.addEventListener('touchend', dEnd);
+    root.querySelectorAll('[data-brush] .forums-tpoll-bb').forEach((b) => b.addEventListener('click', () => { root.querySelectorAll('[data-brush] .forums-tpoll-bb').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); activeBrush = +b.dataset.b; }));
+    root.querySelectorAll('[data-vtog] button').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.m; root.querySelectorAll('[data-vtog] button').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); renderRespond(); }));
+    const form = root.querySelector('[data-respond-form]');
+    form.addEventListener('submit', () => { const marks = Object.keys(myAvail).filter((id) => +myAvail[id] > 0).map((id) => ({ slotId: +id, status: +myAvail[id] })); root.querySelector('[data-marks-input]').value = JSON.stringify(marks); if (tzInput) tzInput.value = zone(); });
+  }
+
+  const heatHost = root.querySelector('[data-heat-host]');
+  const bestHost = root.querySelector('[data-best-host]');
+  const slotDetail = root.querySelector('[data-slot-detail]');
+  const total = TP.totalRespondents || 0;
+  function heatColor(score) { const t = total ? Math.max(0, Math.min(1, score / total)) : 0; if (t === 0) return '#ffffff'; const g = [25, 135, 84], b = [241, 243, 245]; const mix = b.map((v, k) => Math.round(v + (g[k] - v) * (0.2 + 0.8 * t))); return 'rgb(' + mix.join(',') + ')'; }
+  function renderHeat() {
+    const z = zone(), L = layout(z); let h = '<table class="forums-tpoll-heat"><thead><tr><th class="rh"></th>';
+    L.cols.forEach((c) => h += '<th>' + L.colLabel.get(c) + '</th>'); h += '</tr></thead><tbody>';
+    L.rows.forEach((r) => {
+      h += '<tr><th class="rh">' + L.rowLabel.get(r) + '</th>';
+      L.cols.forEach((c) => { const m = L.at[r + '|' + c]; if (!m) { h += '<td class="e"></td>'; return; } const slot = slots.find((s) => s.slotId === m.slotId); const score = slot.yes + 0.5 * slot.maybe; const dark = score > total * 0.5; h += '<td class="h" data-sid="' + m.slotId + '" title="' + slot.yes + ' free, ' + slot.maybe + ' maybe" style="background:' + heatColor(score) + ';color:' + (dark ? '#0b3d24' : '#8c959f') + '">' + (slot.yes || '') + '</td>'; });
+      h += '</tr>';
+    });
+    h += '</tbody></table>'; heatHost.innerHTML = h;
+    if (TP.showRespondents) { heatHost.querySelectorAll('td.h[data-sid]').forEach((td) => td.addEventListener('click', () => showSlot(+td.dataset.sid))); }
+  }
+  function showSlot(slotId) {
+    if (!slotDetail) return;
+    const people = (TP.respondentsBySlot && TP.respondentsBySlot[slotId]) || [];
+    const when = parts(slots.find((s) => s.slotId === slotId).startUtc, zone());
+    if (!people.length) { slotDetail.textContent = 'No one is free at ' + when.wd + ' ' + when.time + '.'; return; }
+    slotDetail.innerHTML = '<div class="mb-1">' + when.wd + ' ' + when.time + ':</div><div class="forums-tpoll-voters">' + people.map((pp) => '<a href="/profile/' + pp.username + '" title="' + pp.username + (pp.status === 1 ? ' (maybe)' : '') + '">' + (pp.avatarUrl ? '<img src="' + pp.avatarUrl + '" alt="' + pp.username + '" style="opacity:' + (pp.status === 1 ? '0.5' : '1') + '">' : pp.username) + '</a>').join('') + '</div>';
+  }
+  function renderBest() {
+    const bz = ["Australia/Sydney", "Europe/London", "America/New_York", "America/Los_Angeles"]; let h = '';
+    (TP.best || []).forEach((b, n) => {
+      h += '<div class="forums-tpoll-best' + (n === 0 ? ' top' : '') + '"><div class="bh"><span class="rk">#' + (n + 1) + '</span><span class="sc"><b>' + b.yes + '</b> free, ' + b.maybe + ' maybe</span></div>';
+      bz.forEach((zz) => { const p = parts(b.startUtc, zz); h += '<div class="forums-tpoll-zl"><span>' + zz.split('/')[1].replace('_', ' ') + '</span><b>' + p.wd + ' ' + p.time + '</b></div>'; });
+      h += '</div>';
+    });
+    if (!(TP.best || []).length) h = '<p class="small text-muted mb-0">No responses yet.</p>';
+    bestHost.innerHTML = h;
+  }
+  function renderResults() { if (tzName) tzName.textContent = zone(); renderHeat(); renderBest(); }
+
+  tzSelect.addEventListener('change', () => { renderResults(); if (canRespond) renderRespond(); });
+  renderResults();
+  if (canRespond) renderRespond();
 })();
 </script>
 

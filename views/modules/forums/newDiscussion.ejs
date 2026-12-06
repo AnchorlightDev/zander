@@ -140,6 +140,86 @@
               </div>
             </div>
 
+            <!-- Time poll section -->
+            <div class="mt-4 pt-3 border-top">
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" id="timePollEnabled" name="timePollEnabled" value="1">
+                <label class="form-check-label fw-semibold" for="timePollEnabled">
+                  <i class="fa-regular fa-calendar-check me-1"></i> Attach a time poll (find a time that suits everyone)
+                </label>
+              </div>
+
+              <div id="timePollCreator" class="forums-poll-creator d-none">
+                <input type="hidden" id="timePollTz" name="timePollTz">
+                <input type="hidden" id="timePollMode" name="timePollMode" value="grid">
+
+                <div class="mb-3">
+                  <label class="form-label" for="timePollQuestion">
+                    Question <span class="text-danger">*</span>
+                  </label>
+                  <input type="text" class="form-control" id="timePollQuestion" name="timePollQuestion"
+                         maxlength="500" placeholder="When should we hold this?">
+                </div>
+
+                <div class="row g-3 mb-3">
+                  <div class="col-sm-6">
+                    <label class="form-label" for="timePollFrom">From date</label>
+                    <input type="date" class="form-control" id="timePollFrom" name="timePollFrom">
+                  </div>
+                  <div class="col-sm-6">
+                    <label class="form-label" for="timePollTo">To date</label>
+                    <input type="date" class="form-control" id="timePollTo" name="timePollTo">
+                  </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                  <div class="col-sm-4">
+                    <label class="form-label" for="timePollStart">Day window start</label>
+                    <input type="time" class="form-control" id="timePollStart" name="timePollStart" value="18:00">
+                  </div>
+                  <div class="col-sm-4">
+                    <label class="form-label" for="timePollEnd">Day window end</label>
+                    <input type="time" class="form-control" id="timePollEnd" name="timePollEnd" value="22:00">
+                  </div>
+                  <div class="col-sm-4">
+                    <label class="form-label" for="timePollGran">Slot size</label>
+                    <select class="form-select" id="timePollGran" name="timePollGran">
+                      <option value="15">15 min</option>
+                      <option value="30" selected>30 min</option>
+                      <option value="60">60 min</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                  <div class="col-sm-6">
+                    <div class="form-check">
+                      <input class="form-check-input" type="checkbox" id="timePollAllowMaybe" name="timePollAllowMaybe" value="1" checked>
+                      <label class="form-check-label" for="timePollAllowMaybe">Allow a "maybe" level</label>
+                    </div>
+                  </div>
+                  <div class="col-sm-6">
+                    <div class="form-check">
+                      <input class="form-check-input" type="checkbox" id="timePollShowRespondents" name="timePollShowRespondents" value="1">
+                      <label class="form-check-label" for="timePollShowRespondents">Show who is free for each slot</label>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label" for="timePollExpiresAt">
+                    Closing date &amp; time <span class="text-muted fw-normal">(optional)</span>
+                  </label>
+                  <input type="datetime-local" class="form-control" id="timePollExpiresAt" name="timePollExpiresAt">
+                </div>
+
+                <div class="alert alert-secondary py-2 mb-0 small">
+                  Times you enter are in your timezone: <span class="fw-semibold" id="timePollTzLabel">detecting...</span>.
+                  <span id="timePollPreview"></span>
+                </div>
+              </div>
+            </div>
+
             <!-- Publishing options -->
             <div class="mt-4 pt-3 border-top">
               <label class="form-label fw-semibold d-block mb-2"><i class="fa-regular fa-paper-plane me-1"></i> Publishing</label>
@@ -273,6 +353,58 @@
         window.location.reload();
       }
     });
+  })();
+</script>
+
+<script>
+  (() => {
+    const tpToggle = document.getElementById('timePollEnabled');
+    const tpCreator = document.getElementById('timePollCreator');
+    const pollToggle = document.getElementById('pollEnabled');
+    const pollCreator = document.getElementById('pollCreator');
+    if (!tpToggle || !tpCreator) return;
+
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const tzInput = document.getElementById('timePollTz');
+    const tzLabel = document.getElementById('timePollTzLabel');
+    if (tzInput) tzInput.value = tz;
+    if (tzLabel) tzLabel.textContent = tz;
+
+    // The choice poll and the time poll cannot both be attached to one thread.
+    tpToggle.addEventListener('change', () => {
+      tpCreator.classList.toggle('d-none', !tpToggle.checked);
+      if (tpToggle.checked && pollToggle && pollToggle.checked) {
+        pollToggle.checked = false;
+        if (pollCreator) pollCreator.classList.add('d-none');
+      }
+    });
+    if (pollToggle) {
+      pollToggle.addEventListener('change', () => {
+        if (pollToggle.checked && tpToggle.checked) {
+          tpToggle.checked = false;
+          tpCreator.classList.add('d-none');
+        }
+      });
+    }
+
+    const $ = (id) => document.getElementById(id);
+    function preview() {
+      const from = $('timePollFrom').value, to = $('timePollTo').value;
+      const st = $('timePollStart').value, en = $('timePollEnd').value;
+      const gran = parseInt($('timePollGran').value, 10) || 30;
+      const out = $('timePollPreview');
+      if (!from || !to || !st || !en) { out.textContent = ''; return; }
+      const days = Math.round((new Date(to) - new Date(from)) / 86400000) + 1;
+      const [sh, sm] = st.split(':').map(Number);
+      const [eh, em] = en.split(':').map(Number);
+      const perDay = Math.floor(((eh * 60 + em) - (sh * 60 + sm)) / gran);
+      if (days < 1 || perDay < 1) { out.textContent = 'Check the dates and window.'; return; }
+      out.textContent = 'This produces ' + (perDay * days) + ' slots across ' + days + ' day' + (days > 1 ? 's' : '') + '.';
+    }
+    ['timePollFrom','timePollTo','timePollStart','timePollEnd','timePollGran'].forEach((id) => {
+      const el = $(id); if (el) el.addEventListener('input', preview);
+    });
+    preview();
   })();
 </script>
 
