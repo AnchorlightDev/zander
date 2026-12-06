@@ -158,7 +158,9 @@ export async function getDiscussionForSync(discussionId) {
     `SELECT d.discussionId, d.categoryId, d.title, d.slug, d.status, d.isLocked, d.isArchived,
             d.discordThreadId, d.discordStarterMessageId,
             p.postId, p.content, p.source, p.discordMessageId,
-            u.userId, u.username, u.uuid
+            u.userId, u.username, u.uuid,
+            EXISTS(SELECT 1 FROM forumPolls fp WHERE fp.discussionId = d.discussionId) AS hasPoll,
+            EXISTS(SELECT 1 FROM forumTimePolls ftp WHERE ftp.discussionId = d.discussionId) AS hasTimePoll
        FROM forumDiscussions d
        JOIN forumPosts p ON p.discussionId = d.discussionId AND p.isOriginal = 1
        LEFT JOIN users u ON u.userId = p.userId
@@ -166,7 +168,7 @@ export async function getDiscussionForSync(discussionId) {
       LIMIT 1`,
     [discussionId]
   );
-  return row ? { ...row, isLocked: !!row.isLocked, isArchived: !!row.isArchived } : null;
+  return row ? { ...row, isLocked: !!row.isLocked, isArchived: !!row.isArchived, hasPoll: !!row.hasPoll, hasTimePoll: !!row.hasTimePoll } : null;
 }
 
 /** A reply, its discussion's Discord ids, author, and what it replies to. */
