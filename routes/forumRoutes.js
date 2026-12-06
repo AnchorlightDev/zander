@@ -37,6 +37,7 @@ import {
   getTimePollByDiscussionId,
   submitAvailability,
   updateTimePollMeta,
+  changeTimePollSlotSize,
 } from "../controllers/forumTimePollController.js";
 import { validateTimePollInput } from "../lib/timePoll.mjs";
 import {
@@ -1285,7 +1286,7 @@ export default function forumRoutes(
       });
 
       // Editable time poll metadata (the slot grid itself is not editable here).
-      if ("timePollQuestion" in req.body || "timePollAllowMaybe" in req.body || "timePollClose" in req.body || "timePollReopen" in req.body) {
+      if ("timePollQuestion" in req.body || "timePollAllowMaybe" in req.body || "timePollClose" in req.body || "timePollReopen" in req.body || "timePollSlotMinutes" in req.body) {
         try {
           const tp = await getTimePollByDiscussionId(discussionId, null);
           if (tp) {
@@ -1298,6 +1299,12 @@ export default function forumRoutes(
             if (req.body.timePollClose === "1" && tp.isOpen) fields.expiresAt = new Date();
             if (req.body.timePollReopen === "1" && !tp.isOpen) fields.expiresAt = null;
             await updateTimePollMeta(tp.timePollId, fields);
+
+            // Changing the slot size regenerates the grid and resets responses.
+            const newSize = Number.parseInt(req.body.timePollSlotMinutes, 10);
+            if (tp.mode === "grid" && [15, 30, 60].includes(newSize) && newSize !== tp.slotMinutes) {
+              await changeTimePollSlotSize(tp.timePollId, newSize);
+            }
           }
         } catch (tpErr) {
           console.error("[FORUMS] Failed to update time poll meta", tpErr);

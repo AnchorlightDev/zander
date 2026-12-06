@@ -327,3 +327,50 @@ export async function updateTimePollMeta(timePollId, fields = {}) {
   params.push(timePollId);
   await query(`UPDATE forumTimePolls SET ${sets.join(", ")} WHERE timePollId = ?`, params);
 }
+
+/**
+ * Change the slot size (granularity) of a grid poll, e.g. 30 to 60 minutes.
+ * This regenerates the slot grid from the poll's stored window, so it discards
+ * every existing response and availability mark (the old slots no longer
+ * exist). Only valid for grid polls. No-op if the size is unchanged.
+ */
+export async function changeTimePollSlotSize(timePollId, newSlotMinutes) {
+  const minutes = Number(newSlotMinutes);
+  if (![15, 30, 60].includes(minutes)) throw new Error("Invalid slot size.");
+
+  const [poll] = await query(
+    `SELECT timePollId, mode, rangeStartDate, rangeEndDate, dayStartMinute,
+            dayEndMinute, slotMinutes, organizerTimeZone
+       FROM forumTimePolls WHERE timePollId = ? LIMIT 1`,
+    [timePollId]
+  );
+  if (!poll) throw new Error("Time poll not found.");
+  if (poll.mode !== "grid") throw new Error("Slot size can only be changed on a grid poll.");
+  if (Number(poll.slotMinutes) === minutes) return;
+
+  const asDate = (v) => {
+    const dt = new Date(v);
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+  };
+  const instants = expandGridToUtcSlots({
+    rangeStartDate: asDate(poll.rangeStartDate),
+    rangeEndDate: asDate(poll.rangeEndDate),
+    dayStartMinute: poll.dayStartMinute,
+    dayEndMinute: poll.dayEndMinute,
+    slotMinutes: minutes,
+    organizerTimeZone: poll.organizerTimeZone,
+  });
+
+  await withPoolTransaction(async (q) => {
+    await q(`UPDATE forumTimePolls SET slotMinutes = ? WHERE timePollId = ?`, [minutes, timePollId]);
+    // Clearing responses cascades to availability; then the old slots go.
+    await q(`DELETE FROM forumTimePollResponses WHERE timePollId = ?`, [timePollId]);
+    await q(`DELETE FROM forumTimePollSlots WHERE timePollId = ?`, [timePollId]);
+    for (let i = 0; i < instants.length; i++) {
+      await q(
+        `INSERT INTO forumTimePollSlots (timePollId, slotStartUtc, orderIndex) VALUES (?, ?, ?)`,
+        [timePollId, instants[i], i]
+      );
+    }
+  });
+}
