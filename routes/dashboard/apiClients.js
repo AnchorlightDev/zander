@@ -7,6 +7,7 @@
  *   POST /dashboard/apikeys              — create a client, show its key once
  *   POST /dashboard/apikeys/:id/revoke   — soft-revoke a client
  *   POST /dashboard/apikeys/:id/ratelimit: set a client's requests per minute
+ *   POST /dashboard/apikeys/:id/scopes   — change a client's scopes
  *
  * The full key exists only in the response to the create POST.  It is never
  * stored in the session, never re-rendered, and never logged.
@@ -21,6 +22,7 @@ import {
   parseKey,
   revokeClient,
   updateRateLimit,
+  updateScopes,
 } from "../../controllers/apiClientController.js";
 import { DEFAULT_PER_MINUTE } from "../../lib/apiRateLimit.mjs";
 
@@ -141,6 +143,32 @@ export default function dashboardApiClientsRoute(app, config, db, features, lang
       console.error("[dashboard/apikeys] failed to set rate limit:", error?.message ?? error);
       return await renderList(req, res, {
         error: error?.message || "Could not update the rate limit.",
+      });
+    }
+  });
+
+  // =========================================================================
+  // POST /dashboard/apikeys/:id/scopes — change which API surfaces a key may use
+  // =========================================================================
+  app.post("/dashboard/apikeys/:id/scopes", async function (req, res) {
+    if (!(await hasPermission(PERMISSION_NODE, req, res, features))) return;
+
+    const clientId = Number.parseInt(req.params.id, 10);
+    if (!Number.isInteger(clientId)) {
+      return res.redirect("/dashboard/apikeys");
+    }
+
+    // A single checkbox posts a string, several post an array.
+    const raw = req.body?.scopes;
+    const scopes = Array.isArray(raw) ? raw : raw ? [raw] : [];
+
+    try {
+      await updateScopes(clientId, scopes);
+      return res.redirect("/dashboard/apikeys");
+    } catch (error) {
+      console.error("[dashboard/apikeys] failed to update scopes:", error?.message ?? error);
+      return await renderList(req, res, {
+        error: error?.message || "Could not update the client's scopes.",
       });
     }
   });

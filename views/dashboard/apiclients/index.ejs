@@ -85,9 +85,35 @@
                       <%# The prefix is a non-secret lookup handle, safe to display. %>
                       <td><code><%= c.keyPrefix %></code></td>
                       <td>
-                        <% c.scopes.forEach(function (s) { %>
-                          <span class="badge text-bg-light border me-1"><%= s %></span>
-                        <% }) %>
+                        <% if (c.isRevoked || (internalKeyPrefix && c.keyPrefix === internalKeyPrefix)) { %>
+                          <% c.scopes.forEach(function (s) { %>
+                            <span class="badge text-bg-light border me-1"><%= s %></span>
+                          <% }) %>
+                        <% } else { %>
+                          <details>
+                            <summary style="cursor:pointer">
+                              <% if (c.scopes.length) { %>
+                                <% c.scopes.forEach(function (s) { %><span class="badge text-bg-light border me-1"><%= s %></span><% }) %>
+                              <% } else { %>
+                                <span class="text-muted small">No scopes</span>
+                              <% } %>
+                              <i class="fa-solid fa-pen-to-square ms-1 text-muted small" title="Edit scopes"></i>
+                            </summary>
+                            <form method="POST" action="/dashboard/apikeys/<%= c.clientId %>/scopes" class="mt-2">
+                              <% apiScopes.forEach(function (scope) { %>
+                                <div class="form-check">
+                                  <input class="form-check-input" type="checkbox" name="scopes"
+                                         value="<%= scope %>" id="scope-<%= c.clientId %>-<%= scope %>"
+                                         <%= c.scopes.includes(scope) ? "checked" : "" %>>
+                                  <label class="form-check-label small" for="scope-<%= c.clientId %>-<%= scope %>"><%= scope %></label>
+                                </div>
+                              <% }) %>
+                              <button type="submit" class="btn btn-sm btn-outline-secondary mt-2">
+                                <i class="fa-solid fa-floppy-disk me-1"></i>Save scopes
+                              </button>
+                            </form>
+                          </details>
+                        <% } %>
                       </td>
                       <td>
                         <% if (internalKeyPrefix && c.keyPrefix === internalKeyPrefix) { %>
