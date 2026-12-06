@@ -36,6 +36,7 @@ import {
   createTimePoll,
   getTimePollByDiscussionId,
   submitAvailability,
+  updateTimePollMeta,
 } from "../controllers/forumTimePollController.js";
 import { validateTimePollInput } from "../lib/timePoll.mjs";
 import {
@@ -1199,6 +1200,10 @@ export default function forumRoutes(
         getCategoriesForUser(permissions),
       ]);
       const originalPost = posts.find((post) => post.isOriginal);
+      const timePoll = await getTimePollByDiscussionId(discussionId, getCurrentUserId(req)).catch((err) => {
+        console.error("[FORUMS] Failed to load time poll for edit", err);
+        return null;
+      });
 
       await renderForumsView(
         app,
@@ -1212,6 +1217,7 @@ export default function forumRoutes(
           category,
           discussion,
           originalPost,
+          timePoll,
         },
         config,
         features
@@ -1277,6 +1283,26 @@ export default function forumRoutes(
         content,
         editorUserId: getCurrentUserId(req),
       });
+
+      // Editable time poll metadata (the slot grid itself is not editable here).
+      if ("timePollQuestion" in req.body || "timePollAllowMaybe" in req.body || "timePollClose" in req.body || "timePollReopen" in req.body) {
+        try {
+          const tp = await getTimePollByDiscussionId(discussionId, null);
+          if (tp) {
+            const fields = {
+              allowMaybe: req.body.timePollAllowMaybe === "1",
+              showRespondents: req.body.timePollShowRespondents === "1",
+            };
+            const q = (req.body.timePollQuestion || "").trim();
+            if (q) fields.question = q;
+            if (req.body.timePollClose === "1" && tp.isOpen) fields.expiresAt = new Date();
+            if (req.body.timePollReopen === "1" && !tp.isOpen) fields.expiresAt = null;
+            await updateTimePollMeta(tp.timePollId, fields);
+          }
+        } catch (tpErr) {
+          console.error("[FORUMS] Failed to update time poll meta", tpErr);
+        }
+      }
 
       const baseUrl = getSiteBaseUrl(req);
       const username = req.session?.user?.username || "Unknown";

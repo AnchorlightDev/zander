@@ -296,3 +296,34 @@ export async function submitAvailability(timePollId, userId, respondentTimeZone,
     }
   });
 }
+
+/**
+ * Update the editable metadata of a time poll (question, the maybe and
+ * show-respondents toggles, and the open/close state via expiresAt). The slot
+ * grid is deliberately not editable here: changing it would orphan existing
+ * availability, so a different set of times means a new poll. `expiresAt` is
+ * only touched when the key is present (null reopens, a Date closes).
+ */
+export async function updateTimePollMeta(timePollId, fields = {}) {
+  const sets = [];
+  const params = [];
+  if (typeof fields.question === "string" && fields.question.trim()) {
+    sets.push("question = ?");
+    params.push(fields.question.trim().slice(0, 500));
+  }
+  if (typeof fields.allowMaybe === "boolean") {
+    sets.push("allowMaybe = ?");
+    params.push(fields.allowMaybe ? 1 : 0);
+  }
+  if (typeof fields.showRespondents === "boolean") {
+    sets.push("showRespondents = ?");
+    params.push(fields.showRespondents ? 1 : 0);
+  }
+  if ("expiresAt" in fields) {
+    sets.push("expiresAt = ?");
+    params.push(fields.expiresAt ? new Date(fields.expiresAt) : null);
+  }
+  if (!sets.length) return;
+  params.push(timePollId);
+  await query(`UPDATE forumTimePolls SET ${sets.join(", ")} WHERE timePollId = ?`, params);
+}

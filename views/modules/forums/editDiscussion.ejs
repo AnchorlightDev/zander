@@ -43,6 +43,38 @@
                 editorElementText: originalPost ? originalPost.content : ""
               }) %>
             </div>
+            <% if (typeof timePoll !== 'undefined' && timePoll) { %>
+            <div class="mb-3 pt-3 border-top">
+              <label class="form-label fw-semibold d-block mb-2"><i class="fa-regular fa-calendar-check me-1"></i> Time poll</label>
+              <div class="mb-3">
+                <label class="form-label" for="timePollQuestion">Question</label>
+                <input type="text" class="form-control" id="timePollQuestion" name="timePollQuestion" maxlength="500" value="<%= timePoll.question %>">
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="timePollAllowMaybe" name="timePollAllowMaybe" value="1" <%= timePoll.allowMaybe ? 'checked' : '' %>>
+                <label class="form-check-label" for="timePollAllowMaybe">Allow a "maybe" level</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="timePollShowRespondents" name="timePollShowRespondents" value="1" <%= timePoll.showRespondents ? 'checked' : '' %>>
+                <label class="form-check-label" for="timePollShowRespondents">Show who is free for each slot</label>
+              </div>
+              <% if (timePoll.isOpen) { %>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="timePollClose" name="timePollClose" value="1">
+                <label class="form-check-label" for="timePollClose">Close this poll now</label>
+              </div>
+              <% } else { %>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="timePollReopen" name="timePollReopen" value="1">
+                <label class="form-check-label" for="timePollReopen">Reopen this poll</label>
+              </div>
+              <% } %>
+              <div class="form-text mt-2">
+                This poll has <%= timePoll.slots.length %> time slot<%= timePoll.slots.length === 1 ? '' : 's' %> and <%= timePoll.totalRespondents %> response<%= timePoll.totalRespondents === 1 ? '' : 's' %> so far. To change the actual dates or times, create a new poll: editing them here would discard the responses already in.
+              </div>
+            </div>
+            <% } %>
+
             <div class="text-end">
               <a class="btn btn-link" href="/forums/discussion/<%= discussion.discussionId %>/<%= discussion.slug %>">Cancel</a>
               <button type="submit" class="btn btn-main">Save Changes</button>
