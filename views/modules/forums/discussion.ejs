@@ -343,7 +343,7 @@
                               <% timePoll.respondents.forEach(function(r){ %>
                                 <span class="forums-tpoll-chip">
                                   <% if (r.avatarUrl) { %><img src="<%= r.avatarUrl %>" alt="<%= r.username %>"><% } %>
-                                  <span class="fw-semibold"><%= r.username %></span> &middot; <%= r.zone %>
+                                  <span class="fw-semibold"><%= r.username %></span>
                                 </span>
                               <% }); %>
                               <% if (timePoll.respondents.length === 0) { %><span class="small text-muted">No responses yet.</span><% } %>
