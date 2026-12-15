@@ -53,6 +53,10 @@ export class GuildMemberAddListener extends Listener {
     if (!reportChannelId) return;
 
     // Only enforce if they already have a linked account (e.g. re-joiners)
-    await checkAndReportNickname(member, reportChannelId, "Member Joined");
+    try {
+      await checkAndReportNickname(member, reportChannelId, "Member Joined");
+    } catch (error) {
+      console.error("[guildMemberAdd] Nickname check failed:", error.message);
+    }
   }
 }

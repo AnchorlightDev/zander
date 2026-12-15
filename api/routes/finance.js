@@ -26,7 +26,7 @@ export default function financeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, data: categories });
     } catch (error) {
       console.error("[finance] GET /api/finance/categories:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error.message}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -40,7 +40,7 @@ export default function financeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, data });
     } catch (error) {
       console.error("[finance] GET /api/finance/dashboard:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error.message}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 

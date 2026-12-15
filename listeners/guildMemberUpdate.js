@@ -38,6 +38,13 @@ function shouldWelcome(memberId) {
   const last = lastWelcomePerMember.get(memberId);
   if (last && now - last < WELCOME_DEDUPE_MS) return false;
 
+  // Prune expired entries from the per-member dedupe map
+  if (lastWelcomePerMember.size > 500) {
+    for (const [id, ts] of lastWelcomePerMember) {
+      if (now - ts >= WELCOME_DEDUPE_MS) lastWelcomePerMember.delete(id);
+    }
+  }
+
   while (recentWelcomeTimes.length && now - recentWelcomeTimes[0] > BURST_WINDOW_MS) {
     recentWelcomeTimes.shift();
   }
@@ -61,7 +68,7 @@ export class GuildMemberUpdateListener extends Listener {
     if (!newMember.guild) return;
     if (newMember.user.bot) return;
 
-    if (features.discord.events.guildMemberVerify) {
+    if (features?.discord?.events?.guildMemberVerify) {
       const oldRole = oldMember.roles.cache.has(config.discord.roles.verified);
       const newRole = newMember.roles.cache.has(config.discord.roles.verified);
 
@@ -75,8 +82,6 @@ export class GuildMemberUpdateListener extends Listener {
           return;
         }
 
-        const welcomeHook = new Webhook(config.discord.webhooks.welcome);
-
         // Grab random letters and numbers to get a HEX Colour.
         const randomColor = Math.floor(Math.random() * 16777215).toString(16);
 
@@ -84,6 +89,7 @@ export class GuildMemberUpdateListener extends Listener {
         const randomJoinMessage =
           joinMessages[Math.floor(Math.random() * joinMessages.length)];
 
+        const welcomeHook = new Webhook(config.discord.webhooks.welcome);
         let embed = new MessageBuilder()
           .setTitle(
             randomJoinMessage.replace("%USERNAME%", newMember.user.username)
@@ -94,7 +100,7 @@ export class GuildMemberUpdateListener extends Listener {
         });
 
         // Check nickname when a member gets verified
-        if (features.discord.events.nicknameCheck && config.discord.nicknameReportChannelId) {
+        if (features?.discord?.events?.nicknameCheck && config.discord?.nicknameReportChannelId) {
           await checkAndReportNickname(newMember, config.discord.nicknameReportChannelId, "Account Linked");
         }
       }

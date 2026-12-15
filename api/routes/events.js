@@ -320,7 +320,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event draft created" });
     } catch (err) {
       console.error("[Events API] create:", err);
-      return res.send({ success: false, message: err.message || "Failed to create event" });
+      return res.send({ success: false, message: "Failed to create event" });
     }
   });
 
@@ -348,7 +348,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event updated" });
     } catch (err) {
       console.error("[Events API] update:", err);
-      return res.send({ success: false, message: err.message || "Failed to update event" });
+      return res.send({ success: false, message: "Failed to update event" });
     }
   });
 
@@ -387,7 +387,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event submitted for review" });
     } catch (err) {
       console.error("[Events API] submit-review:", err);
-      return res.send({ success: false, message: err.message || "Failed to submit event" });
+      return res.send({ success: false, message: "Failed to submit event" });
     }
   });
 
@@ -414,7 +414,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event approved and published" });
     } catch (err) {
       console.error("[Events API] approve:", err);
-      return res.send({ success: false, message: err.message || "Failed to approve event" });
+      return res.send({ success: false, message: "Failed to approve event" });
     }
   });
 
@@ -431,7 +431,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event rejected" });
     } catch (err) {
       console.error("[Events API] reject:", err);
-      return res.send({ success: false, message: err.message || "Failed to reject event" });
+      return res.send({ success: false, message: "Failed to reject event" });
     }
   });
 
@@ -449,7 +449,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event reverted to draft" });
     } catch (err) {
       console.error("[Events API] revert-to-draft:", err);
-      return res.send({ success: false, message: err.message || "Failed to revert event" });
+      return res.send({ success: false, message: "Failed to revert event" });
     }
   });
 
@@ -481,7 +481,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event published" });
     } catch (err) {
       console.error("[Events API] publish:", err);
-      return res.send({ success: false, message: err.message || "Failed to publish event" });
+      return res.send({ success: false, message: "Failed to publish event" });
     }
   });
 
@@ -536,7 +536,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Published event updated and sync triggered" });
     } catch (err) {
       console.error("[Events API] update-published:", err);
-      return res.send({ success: false, message: err.message || "Failed to update event" });
+      return res.send({ success: false, message: "Failed to update event" });
     }
   });
 
@@ -598,7 +598,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event cancelled" });
     } catch (err) {
       console.error("[Events API] cancel:", err);
-      return res.send({ success: false, message: err.message || "Failed to cancel event" });
+      return res.send({ success: false, message: "Failed to cancel event" });
     }
   });
 
@@ -648,7 +648,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
           }
         } catch (e) {
           console.error("[Events] resync message failed:", e.message);
-          results.message = `failed: ${e.message}`;
+          results.message = "failed";
         }
       }
 
@@ -665,14 +665,14 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
           }
         } catch (e) {
           console.error("[Events] resync guild event failed:", e.message);
-          results.guildEvent = `failed: ${e.message}`;
+          results.guildEvent = "failed";
         }
       }
 
       return res.send({ success: true, results, message: "Discord resync complete" });
     } catch (err) {
       console.error("[Events API] resync-discord:", err);
-      return res.send({ success: false, message: err.message || "Resync failed" });
+      return res.send({ success: false, message: "Resync failed" });
     }
   });
 
@@ -689,7 +689,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event archived" });
     } catch (err) {
       console.error("[Events API] archive:", err);
-      return res.send({ success: false, message: err.message || "Failed to archive event" });
+      return res.send({ success: false, message: "Failed to archive event" });
     }
   });
 
@@ -718,7 +718,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event deleted" });
     } catch (err) {
       console.error("[Events API] delete:", err);
-      return res.send({ success: false, message: err.message || "Failed to delete event" });
+      return res.send({ success: false, message: "Failed to delete event" });
     }
   });
 
@@ -735,7 +735,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Event duplicated as draft" });
     } catch (err) {
       console.error("[Events API] duplicate:", err);
-      return res.send({ success: false, message: err.message || "Failed to duplicate event" });
+      return res.send({ success: false, message: "Failed to duplicate event" });
     }
   });
 
@@ -759,7 +759,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, message: "Actions updated" });
     } catch (err) {
       console.error("[Events API] actions/update:", err);
-      return res.send({ success: false, message: err.message || "Failed to update actions" });
+      return res.send({ success: false, message: "Failed to update actions" });
     }
   });
 
@@ -779,7 +779,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, message: "Announcements updated" });
     } catch (err) {
       console.error("[Events API] announcements/update:", err);
-      return res.send({ success: false, message: err.message || "Failed to update announcements" });
+      return res.send({ success: false, message: "Failed to update announcements" });
     }
   });
 
@@ -829,7 +829,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: tmpl, message: "Template created" });
     } catch (err) {
       console.error("[Events API] templates/create:", err);
-      return res.send({ success: false, message: err.message || "Failed to create template" });
+      return res.send({ success: false, message: "Failed to create template" });
     }
   });
 
@@ -846,7 +846,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: tmpl, message: "Template updated" });
     } catch (err) {
       console.error("[Events API] templates/update:", err);
-      return res.send({ success: false, message: err.message || "Failed to update template" });
+      return res.send({ success: false, message: "Failed to update template" });
     }
   });
 
@@ -862,7 +862,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, message: "Template deleted" });
     } catch (err) {
       console.error("[Events API] templates/delete:", err);
-      return res.send({ success: false, message: err.message || "Failed to delete template" });
+      return res.send({ success: false, message: "Failed to delete template" });
     }
   });
 
@@ -881,7 +881,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, message: "Template announcements updated" });
     } catch (err) {
       console.error("[Events API] templates/announcements/update:", err);
-      return res.send({ success: false, message: err.message || "Failed to update template announcements" });
+      return res.send({ success: false, message: "Failed to update template announcements" });
     }
   });
 
@@ -915,7 +915,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, message: "Default announcements updated" });
     } catch (err) {
       console.error("[Events API] default-announcements/update:", err);
-      return res.send({ success: false, message: err.message || "Failed to update default announcements" });
+      return res.send({ success: false, message: "Failed to update default announcements" });
     }
   });
 
@@ -943,7 +943,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, dryRun, data: { events, templates } });
     } catch (err) {
       console.error("[Events API] default-announcements/apply:", err);
-      return res.send({ success: false, message: err.message || "Failed to apply default announcements" });
+      return res.send({ success: false, message: "Failed to apply default announcements" });
     }
   });
 
@@ -988,7 +988,7 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       return res.send({ success: true, data: event, message: "Draft event generated from template" });
     } catch (err) {
       console.error("[Events API] templates/generate-draft:", err);
-      return res.send({ success: false, message: err.message || "Failed to generate draft" });
+      return res.send({ success: false, message: "Failed to generate draft" });
     }
   });
 }
