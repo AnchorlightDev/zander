@@ -40,7 +40,8 @@ const INSTRUCTIONS = [
   "with exactly their website permissions. Times are ISO 8601; always include an offset and the event's IANA time zone.",
   "New events start as drafts and only go public when a reviewer approves or publishes them.",
   "Before anything players will see or that changes someone's access (publishing or cancelling events,",
-  "assigning or removing ranks, creating announcements, replying to tickets), confirm the details with the user.",
+  "assigning or removing ranks, creating announcements, posting to Discord, replying to tickets), confirm the details with the user.",
+  "Use whoami to discover which capabilities are available before attempting an action.",
 ].join(" ");
 
 export default function mcpRoutes(app, root, features) {
