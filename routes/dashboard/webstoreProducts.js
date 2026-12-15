@@ -104,6 +104,8 @@ export default function dashboardWebstoreProductsRoute(app, config, db, features
         categoryId: body.categoryId === "" ? null : body.categoryId,
         visible: checked(body.visible),
         sortOrder: body.sortOrder,
+        availableFrom: body.availableFrom || null,
+        availableUntil: body.availableUntil || null,
       });
       setBannerCookie("success", "Product updated.", res);
     } catch (err) {

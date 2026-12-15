@@ -15,6 +15,7 @@ import {
   isCategoryVisible,
   isProductVisible,
   isPubliclyVisible,
+  isWithinAvailability,
   withEmptyCategories,
 } from "../../lib/webstore/catalogVisibility.mjs";
 
@@ -57,6 +58,72 @@ describe("reading the visibility flags", () => {
     expect(isPubliclyVisible(row({ visible: 0 }))).toBe(false);
     expect(isPubliclyVisible(row({ categoryVisible: 0 }))).toBe(false);
     expect(isPubliclyVisible(row({ visible: 0, categoryVisible: 0 }))).toBe(false);
+  });
+});
+
+describe("time-limited availability", () => {
+  const past  = new Date("2026-12-01T00:00:00Z");
+  const now   = new Date("2026-12-15T12:00:00Z");
+  const future = new Date("2026-12-31T00:00:00Z");
+
+  it("treats no availability window as always available", () => {
+    expect(isWithinAvailability({}, now)).toBe(true);
+    expect(isWithinAvailability({ availableFrom: null, availableUntil: null }, now)).toBe(true);
+  });
+
+  it("hides a product before its availableFrom", () => {
+    expect(isWithinAvailability({ availableFrom: future }, now)).toBe(false);
+  });
+
+  it("shows a product after its availableFrom", () => {
+    expect(isWithinAvailability({ availableFrom: past }, now)).toBe(true);
+  });
+
+  it("hides a product after its availableUntil", () => {
+    expect(isWithinAvailability({ availableUntil: past }, now)).toBe(false);
+  });
+
+  it("shows a product before its availableUntil", () => {
+    expect(isWithinAvailability({ availableUntil: future }, now)).toBe(true);
+  });
+
+  it("shows a product inside a from-until window", () => {
+    expect(isWithinAvailability({ availableFrom: past, availableUntil: future }, now)).toBe(true);
+  });
+
+  it("hides a product outside a from-until window (too early)", () => {
+    expect(isWithinAvailability({ availableFrom: now, availableUntil: future }, past)).toBe(false);
+  });
+
+  it("hides a product outside a from-until window (too late)", () => {
+    expect(isWithinAvailability({ availableFrom: past, availableUntil: now }, future)).toBe(false);
+  });
+
+  it("accepts ISO 8601 strings as well as Date objects", () => {
+    expect(isWithinAvailability({ availableFrom: "2026-12-01T00:00:00Z" }, now)).toBe(true);
+    expect(isWithinAvailability({ availableUntil: "2026-12-01T00:00:00Z" }, now)).toBe(false);
+  });
+
+  it("ignores invalid dates rather than hiding everything", () => {
+    expect(isWithinAvailability({ availableFrom: "not-a-date" }, now)).toBe(true);
+    expect(isWithinAvailability({ availableUntil: "garbage" }, now)).toBe(true);
+  });
+
+  it("is included in isPubliclyVisible", () => {
+    expect(isPubliclyVisible(row({ availableUntil: past }))).toBe(false);
+    expect(isPubliclyVisible(row({ availableFrom: future }))).toBe(false);
+    expect(isPubliclyVisible(row({ availableFrom: past, availableUntil: future }))).toBe(true);
+  });
+
+  it("filters time-limited products from the public groupByCategory", () => {
+    const groups = groupByCategory(
+      [
+        row({ id: 1, displayName: "Active", availableFrom: past, availableUntil: future }),
+        row({ id: 2, displayName: "Expired", availableUntil: past }),
+      ],
+      { publicOnly: true }
+    );
+    expect(groups[0].packages.map((p) => p.displayName)).toEqual(["Active"]);
   });
 });
 

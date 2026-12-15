@@ -36,7 +36,8 @@ function rowToSettingFull(r) {
 /** Every settings row. Callers index these by stripePriceId themselves. */
 export async function getAllItemSettings() {
   const rows = await query(
-    `SELECT stripePriceId, categoryId, categoryManual, visible, sortOrder, createdAt, updatedAt
+    `SELECT stripePriceId, categoryId, categoryManual, visible, sortOrder,
+            availableFrom, availableUntil, createdAt, updatedAt
        FROM webstoreItemSettings`
   );
   return rows.map(rowToSettingFull);
@@ -44,7 +45,8 @@ export async function getAllItemSettings() {
 
 export async function getItemSettings(stripePriceId) {
   const rows = await query(
-    `SELECT stripePriceId, categoryId, categoryManual, visible, sortOrder, createdAt, updatedAt
+    `SELECT stripePriceId, categoryId, categoryManual, visible, sortOrder,
+            availableFrom, availableUntil, createdAt, updatedAt
        FROM webstoreItemSettings WHERE stripePriceId = ?`,
     [stripePriceId]
   );
@@ -62,21 +64,27 @@ export async function getItemSettings(stripePriceId) {
  * (`categoryManual = 1`): a later Stripe-metadata sync must never overwrite it,
  * even when the admin explicitly chose "no category".
  */
-export async function upsertItemSettings(stripePriceId, { categoryId, visible = true, sortOrder = 0 }) {
+export async function upsertItemSettings(stripePriceId, { categoryId, visible = true, sortOrder = 0, availableFrom, availableUntil }) {
+  const from = availableFrom instanceof Date ? availableFrom : (availableFrom ? new Date(availableFrom) : null);
+  const until = availableUntil instanceof Date ? availableUntil : (availableUntil ? new Date(availableUntil) : null);
   await query(
-    `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder)
-     VALUES (?, ?, 1, ?, ?)
+    `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder, availableFrom, availableUntil)
+     VALUES (?, ?, 1, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        categoryId     = VALUES(categoryId),
        categoryManual = 1,
        visible        = VALUES(visible),
        sortOrder      = VALUES(sortOrder),
+       availableFrom  = VALUES(availableFrom),
+       availableUntil = VALUES(availableUntil),
        updatedAt      = NOW()`,
     [
       String(stripePriceId),
       categoryId === null || categoryId === undefined || categoryId === "" ? null : Number(categoryId),
       visible ? 1 : 0,
       Number(sortOrder) || 0,
+      from && !isNaN(from.getTime()) ? from : null,
+      until && !isNaN(until.getTime()) ? until : null,
     ]
   );
 }

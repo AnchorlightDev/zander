@@ -72,6 +72,7 @@
                     <th style="width:200px">Category</th>
                     <th style="width:90px">Order</th>
                     <th style="width:96px">Visible</th>
+                    <th style="width:300px">Availability</th>
                     <th style="width:80px"></th>
                   </tr>
                 </thead>
@@ -115,6 +116,39 @@
                                  <%= item.visible === false ? '' : 'checked' %>
                                  title="Show this product on the storefront">
                         </div>
+                      </td>
+                      <td>
+                        <%
+                          function fmtDT(d) {
+                            if (!d) return '';
+                            var dt = d instanceof Date ? d : new Date(d);
+                            if (isNaN(dt.getTime())) return '';
+                            return dt.toISOString().slice(0, 16);
+                          }
+                        %>
+                        <div class="d-flex gap-1 align-items-center">
+                          <input form="saveProduct<%= item.slug %>" type="datetime-local"
+                                 name="availableFrom" class="form-control form-control-sm"
+                                 value="<%= fmtDT(item.availableFrom) %>"
+                                 title="Available from (leave empty for immediate)" style="width:145px">
+                          <span class="text-muted small">to</span>
+                          <input form="saveProduct<%= item.slug %>" type="datetime-local"
+                                 name="availableUntil" class="form-control form-control-sm"
+                                 value="<%= fmtDT(item.availableUntil) %>"
+                                 title="Available until (leave empty for indefinite)" style="width:145px">
+                        </div>
+                        <% if (item.availableFrom || item.availableUntil) { %>
+                          <small class="text-muted">
+                            <% var now = new Date(); %>
+                            <% if (item.availableFrom && now < new Date(item.availableFrom)) { %>
+                              <i class="fa-solid fa-clock text-warning me-1"></i>Not yet available
+                            <% } else if (item.availableUntil && now >= new Date(item.availableUntil)) { %>
+                              <i class="fa-solid fa-clock text-danger me-1"></i>Expired
+                            <% } else { %>
+                              <i class="fa-solid fa-clock text-success me-1"></i>Active
+                            <% } %>
+                          </small>
+                        <% } %>
                       </td>
                       <td class="text-end">
                         <%# The form sits here, empty, with the inputs above pointing at it by id,
