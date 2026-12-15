@@ -45,7 +45,8 @@ async function generateSlug(title, startAt, existingSlug = null) {
   if (existingSlug && existingSlug === candidate) return candidate;
 
   let suffix = 0;
-  while (true) {
+  const MAX_ITERATIONS = 100;
+  while (suffix <= MAX_ITERATIONS) {
     const slug = suffix === 0 ? candidate : `${candidate}-${suffix}`;
     const existing = await prisma.events.findUnique({ where: { slug } });
     if (!existing || (existingSlug && existing.slug === existingSlug)) {
@@ -53,6 +54,7 @@ async function generateSlug(title, startAt, existingSlug = null) {
     }
     suffix++;
   }
+  return `${candidate}-${Date.now()}`;
 }
 
 /**

@@ -1789,9 +1789,15 @@ export async function emailGuestTicketUpdate(ticket, { kind, actorName = "", mes
     // Closing runs through more than one path (status message and status
     // notification), so send the "resolved" email once per ticket per minute.
     if (kind === "closed") {
+        const now = Date.now();
         const last = recentGuestCloseEmails.get(ticket.ticketId) || 0;
-        if (Date.now() - last < 60_000) return;
-        recentGuestCloseEmails.set(ticket.ticketId, Date.now());
+        if (now - last < 60_000) return;
+        recentGuestCloseEmails.set(ticket.ticketId, now);
+        if (recentGuestCloseEmails.size > 500) {
+            for (const [id, ts] of recentGuestCloseEmails) {
+                if (now - ts >= 60_000) recentGuestCloseEmails.delete(id);
+            }
+        }
     }
     const siteName = config.siteConfiguration?.siteName || "Support";
     const siteUrl = config.siteConfiguration?.siteUrl || process.env.siteAddress || "";
@@ -2068,10 +2074,11 @@ export async function searchLinkedUsers(query) {
     const term = query?.trim();
     if (!term || term.length < 2) return [];
 
+    const escaped = term.replace(/[%_\\]/g, (ch) => `\\${ch}`);
     return new Promise((resolve) => {
         db.query(
             "SELECT userId, username, discordId, profilePicture_type, profilePicture_email, uuid FROM users WHERE username LIKE ? AND discordId IS NOT NULL ORDER BY username ASC LIMIT 8",
-            [`${term}%`],
+            [`${escaped}%`],
             async (err, results) => {
                 if (err) {
                     console.error("searchLinkedUsers: failed to run query", err);

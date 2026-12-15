@@ -14,7 +14,7 @@ export function UserGetter() {
         [username],
         function (error, results, fields) {
           if (error) {
-            reject(error);
+            return reject(error);
           }
 
           if (!results || !results.length) {
@@ -30,11 +30,11 @@ export function UserGetter() {
   this.byEmail = function (email) {
     return new Promise((resolve, reject) => {
       db.query(
-        `SELECT * FROM users WHERE LOWER(email)=LOWER(?);`,
+        `SELECT * FROM users WHERE email=?;`,
         [email],
         function (error, results) {
           if (error) {
-            reject(error);
+            return reject(error);
           }
 
           if (!results || !results.length) {
@@ -54,7 +54,7 @@ export function UserGetter() {
         [userId],
         function (error, results) {
           if (error) {
-            reject(error);
+            return reject(error);
           }
 
           if (!results || !results.length) {
@@ -83,7 +83,7 @@ export function UserGetter() {
         [uuid],
         function (error, results, fields) {
           if (error) {
-            reject(error);
+            return reject(error);
           }
           if (!results || !results.length) {
             resolve(null); // User not found
@@ -129,7 +129,7 @@ export function UserGetter() {
         [discordId],
         function (error, results, fields) {
           if (error) {
-            reject(error);
+            return reject(error);
           }
 
           if (!results || !results.length) {
@@ -385,8 +385,10 @@ export function updateLocalUserCredentials(
       params.push(username);
     }
 
-    updates.push(`email_verified = 0`);
-    updates.push(`email_verified_at = NULL`);
+    if (typeof email !== "undefined") {
+      updates.push(`email_verified = 0`);
+      updates.push(`email_verified_at = NULL`);
+    }
 
     params.push(userId);
 

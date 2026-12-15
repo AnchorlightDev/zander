@@ -1,6 +1,6 @@
 import bcrypt from "bcrypt";
 import crypto from "crypto";
-import db from "./databaseController.js";
+import db, { withPoolTransaction } from "./databaseController.js";
 
 /** Failed guesses allowed before an emailed code is invalidated. */
 const MAX_CODE_ATTEMPTS = 5;
@@ -25,28 +25,10 @@ export async function generateVerificationCode() {
 export async function createEmailVerification(userId, code, expiresAt) {
   const hashedCode = await bcrypt.hash(code, 10);
 
-  return new Promise((resolve, reject) => {
-    db.query(
-      `DELETE FROM userEmailVerifications WHERE userId = ?`,
-      [userId],
-      function (deleteError) {
-        if (deleteError) {
-          return reject(deleteError);
-        }
-
-        db.query(
-          `INSERT INTO userEmailVerifications (userId, codeHash, expiresAt) VALUES (?, ?, ?)`,
-          [userId, hashedCode, expiresAt],
-          function (error) {
-            if (error) {
-              return reject(error);
-            }
-
-            resolve(true);
-          }
-        );
-      }
-    );
+  return withPoolTransaction(async (q) => {
+    await q(`DELETE FROM userEmailVerifications WHERE userId = ?`, [userId]);
+    await q(`INSERT INTO userEmailVerifications (userId, codeHash, expiresAt) VALUES (?, ?, ?)`, [userId, hashedCode, expiresAt]);
+    return true;
   });
 }
 
@@ -114,28 +96,10 @@ export async function verifyEmailCode(userId, code) {
 export async function createPasswordResetRequest(userId, code, expiresAt) {
   const hashedCode = await bcrypt.hash(code, 10);
 
-  return new Promise((resolve, reject) => {
-    db.query(
-      `DELETE FROM userPasswordResets WHERE userId = ?`,
-      [userId],
-      function (deleteError) {
-        if (deleteError) {
-          return reject(deleteError);
-        }
-
-        db.query(
-          `INSERT INTO userPasswordResets (userId, codeHash, expiresAt) VALUES (?, ?, ?)`,
-          [userId, hashedCode, expiresAt],
-          function (error) {
-            if (error) {
-              return reject(error);
-            }
-
-            resolve(true);
-          }
-        );
-      }
-    );
+  return withPoolTransaction(async (q) => {
+    await q(`DELETE FROM userPasswordResets WHERE userId = ?`, [userId]);
+    await q(`INSERT INTO userPasswordResets (userId, codeHash, expiresAt) VALUES (?, ?, ?)`, [userId, hashedCode, expiresAt]);
+    return true;
   });
 }
 

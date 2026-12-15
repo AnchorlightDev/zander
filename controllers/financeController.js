@@ -8,6 +8,7 @@
 import { prisma } from "./databaseController.js";
 import db from "./databaseController.js";
 import { getWebstoreRevenueByCurrency } from "./webstoreController.js";
+import { hasPermission as checkNode } from "../lib/discord/permissions.mjs";
 import { budgetItemAppliesToMonth, hasHistoryBefore } from "../lib/finance/budgetPeriod.mjs";
 import { dollarsToCents, pickSupportTotal } from "../lib/finance/money.mjs";
 
@@ -1099,19 +1100,6 @@ export function centsToDisplay(cents, currency = "USD") {
 
 export function hasFinancePermission(req, level = "view") {
   const perms = req.session?.user?.permissions ?? [];
-  if (!Array.isArray(perms) || perms.length === 0) return false;
-
   const node = level === "manage" ? "zander.web.finance.manage" : "zander.web.finance";
-
-  return perms.some((p) => {
-    const c = String(p || "").trim().toLowerCase();
-    if (!c) return false;
-    if (c === "*") return true;
-    if (c === node) return true;
-    if (c.endsWith(".*")) {
-      const base = c.slice(0, -2);
-      return node === base || node.startsWith(base + ".");
-    }
-    return false;
-  });
+  return checkNode(perms, node);
 }
