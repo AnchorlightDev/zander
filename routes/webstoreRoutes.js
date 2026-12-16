@@ -40,13 +40,15 @@ import {
 import { isPrintifyConfigured, PrintifyError } from "../lib/printify/client.mjs";
 import { getAllCategories } from "../controllers/webstoreCategoryController.js";
 import { UserGetter } from "../controllers/userController.js";
-import { getAllItemSettings } from "../controllers/webstoreItemSettingsController.js";
+import { getAllItemSettings, getAllItemRankAccess } from "../controllers/webstoreItemSettingsController.js";
 import { getRankCatalogForPublicPage } from "../controllers/rankCatalogController.js";
 import {
   applyItemSettings,
   groupByCategory,
   isPubliclyVisible,
+  viewerMeetsRankRequirement,
 } from "../lib/webstore/catalogVisibility.mjs";
+import { viewerRankSlugs } from "../lib/eventAccess.js";
 import { describeSubscription } from "../lib/webstore/subscriptionView.mjs";
 import {
   buildGraph,
@@ -177,18 +179,20 @@ export default function webstoreRoutes(app, config, features) {
         console.warn("[webstore] Stripe category sync skipped:", err.message)
       );
 
-      const [settings, categories, catalog] = await Promise.all([
+      const [settings, categories, catalog, rankAccessMap] = await Promise.all([
         getAllItemSettings().catch(() => []),
         getAllCategories().catch(() => []),
         getRankCatalogForPublicPage(preferredCurrency).catch((err) => {
           console.warn("[webstore] rank catalog overlay skipped:", err.message);
           return [];
         }),
+        getAllItemRankAccess().catch(() => new Map()),
       ]);
       rankCategories = catalog;
       const perkOverlay = buildPerkOverlay(rankCategories);
+      const viewerRanks = viewerRankSlugs(req);
 
-      const decorated = applyItemSettings(rawItems, settings, categories).map((item) => {
+      const decorated = applyItemSettings(rawItems, settings, categories, rankAccessMap).map((item) => {
         const overlay = perkOverlay.get(String(item.stripePriceId));
         // A webstore category assignment (webstoreItemSettings) wins; otherwise
         // fall back to the category the rank was filed under in the catalog, so
@@ -217,7 +221,14 @@ export default function webstoreRoutes(app, config, features) {
         };
       });
 
-      categoryGroups = groupByCategory(decorated, { publicOnly: true });
+      categoryGroups = groupByCategory(decorated, { publicOnly: true })
+        .map((g) => ({
+          ...g,
+          packages: g.packages.filter((p) =>
+            viewerMeetsRankRequirement(p.requiredRanks, viewerRanks)
+          ),
+        }))
+        .filter((g) => g.packages.length > 0);
       // Until somebody actually assigns a category, the page stays the flat
       // list it has always been rather than growing an "Uncategorised" heading.
       useCategories = categoryGroups.some((g) => g.id !== null);
@@ -288,10 +299,16 @@ export default function webstoreRoutes(app, config, features) {
 
     // Respect the storefront's own visibility rules (same as checkout).
     try {
-      const [settings, categories] = await Promise.all([getAllItemSettings(), getAllCategories()]);
-      const [decorated] = applyItemSettings([item], settings, categories);
+      const [settings, categories, rankAccessMap] = await Promise.all([
+        getAllItemSettings(), getAllCategories(), getAllItemRankAccess().catch(() => new Map()),
+      ]);
+      const [decorated] = applyItemSettings([item], settings, categories, rankAccessMap);
       if (!isPubliclyVisible(decorated)) {
         setBannerCookie("warning", "That item is no longer available.", res);
+        return res.redirect("/webstore");
+      }
+      if (!viewerMeetsRankRequirement(decorated.requiredRanks, viewerRankSlugs(req))) {
+        setBannerCookie("warning", "That item is not available to your rank.", res);
         return res.redirect("/webstore");
       }
     } catch (err) {
@@ -368,20 +385,23 @@ export default function webstoreRoutes(app, config, features) {
     // hidden items -- so the storefront has to refuse them itself. Without this
     // a hidden product is still purchasable by posting its slug.
     try {
-      const [settings, categories] = await Promise.all([
+      const [settings, categories, rankAccessMap] = await Promise.all([
         getAllItemSettings(),
         getAllCategories(),
+        getAllItemRankAccess().catch(() => new Map()),
       ]);
-      const [decorated] = applyItemSettings([item], settings, categories);
+      const [decorated] = applyItemSettings([item], settings, categories, rankAccessMap);
       if (!isPubliclyVisible(decorated)) {
         console.log(`[webstore] checkout refused for hidden item | user=${req.session.user.userId} itemSlug=${itemSlug}`);
         setBannerCookie("warning", "That item is no longer available.", res);
         return res.redirect("/webstore");
       }
+      if (!viewerMeetsRankRequirement(decorated.requiredRanks, viewerRankSlugs(req))) {
+        console.log(`[webstore] checkout refused for rank-restricted item | user=${req.session.user.userId} itemSlug=${itemSlug}`);
+        setBannerCookie("warning", "That item is not available to your rank.", res);
+        return res.redirect("/webstore");
+      }
     } catch (err) {
-      // A settings lookup failure must not block a legitimate purchase; the
-      // item was already resolved and is assumed visible, as it was before
-      // this table existed.
       console.error("[webstore] visibility check failed, allowing checkout:", err.message);
     }
 

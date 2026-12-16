@@ -16,6 +16,7 @@ import {
   isProductVisible,
   isPubliclyVisible,
   isWithinAvailability,
+  viewerMeetsRankRequirement,
   withEmptyCategories,
 } from "../../lib/webstore/catalogVisibility.mjs";
 
@@ -219,6 +220,34 @@ describe("groupByCategory", () => {
 
     expect(groups[0]).toHaveProperty("displayName");
     expect(Array.isArray(groups[0].packages)).toBe(true);
+  });
+});
+
+describe("viewerMeetsRankRequirement", () => {
+  it("allows everyone when no ranks are required", () => {
+    expect(viewerMeetsRankRequirement([], ["member"])).toBe(true);
+    expect(viewerMeetsRankRequirement([], [])).toBe(true);
+    expect(viewerMeetsRankRequirement(null, [])).toBe(true);
+    expect(viewerMeetsRankRequirement(undefined, ["member"])).toBe(true);
+  });
+
+  it("blocks when the viewer has no ranks", () => {
+    expect(viewerMeetsRankRequirement(["supporter"], [])).toBe(false);
+    expect(viewerMeetsRankRequirement(["supporter"], null)).toBe(false);
+    expect(viewerMeetsRankRequirement(["supporter"], undefined)).toBe(false);
+  });
+
+  it("allows when the viewer holds one of the required ranks", () => {
+    expect(viewerMeetsRankRequirement(["supporter", "vip"], ["member", "supporter"])).toBe(true);
+  });
+
+  it("blocks when the viewer holds none of the required ranks", () => {
+    expect(viewerMeetsRankRequirement(["supporter", "vip"], ["member", "builder"])).toBe(false);
+  });
+
+  it("compares case-insensitively", () => {
+    expect(viewerMeetsRankRequirement(["Supporter"], ["supporter"])).toBe(true);
+    expect(viewerMeetsRankRequirement(["supporter"], ["SUPPORTER"])).toBe(true);
   });
 });
 

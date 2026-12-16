@@ -20,8 +20,11 @@ import {
   getAllItemSettings,
   upsertItemSettings,
   setItemVisibility,
+  getAllItemRankAccess,
+  setItemRankAccess,
 } from "../../controllers/webstoreItemSettingsController.js";
 import { applyItemSettings, groupByCategory } from "../../lib/webstore/catalogVisibility.mjs";
+import { getSelectableRanks } from "../../services/rankMetaService.js";
 
 const LIST_PATH = "/dashboard/webstore/products";
 
@@ -55,21 +58,26 @@ export default function dashboardWebstoreProductsRoute(app, config, db, features
     let groups = [];
     let categories = existingCategories;
     let stripeError = false;
+    let selectableRanks = [];
+    let rankAccessMap = new Map();
+
+    try {
+      selectableRanks = await getSelectableRanks().catch(() => []);
+    } catch { /* rank picker unavailable */ }
 
     try {
       const items = await getWebstoreItems();
-      // Seed categories from Stripe metadata first, so this page reflects what
-      // the public store will show (a dashboard assignment still overrides it).
       await syncStripeStorefrontCategories(items).catch((err) =>
         console.warn("[webstore-products] Stripe category sync skipped:", err.message)
       );
-      const [settings, cats] = await Promise.all([
+      const [settings, cats, rankMap] = await Promise.all([
         getAllItemSettings(),
         getAllCategories(),
+        getAllItemRankAccess().catch(() => new Map()),
       ]);
       categories = cats;
-      products = applyItemSettings(items, settings, categories);
-      // Not publicOnly -- this page exists to show what is hidden.
+      rankAccessMap = rankMap;
+      products = applyItemSettings(items, settings, categories, rankAccessMap);
       groups = groupByCategory(products);
     } catch (err) {
       console.error("[webstore-products] failed to load products:", err.message);
@@ -84,6 +92,8 @@ export default function dashboardWebstoreProductsRoute(app, config, db, features
         groups,
         categories,
         stripeError,
+        selectableRanks,
+        rankAccessMap,
       })
     );
   });
@@ -100,13 +110,19 @@ export default function dashboardWebstoreProductsRoute(app, config, db, features
     }
 
     try {
-      await upsertItemSettings(stripePriceId, {
-        categoryId: body.categoryId === "" ? null : body.categoryId,
-        visible: checked(body.visible),
-        sortOrder: body.sortOrder,
-        availableFrom: body.availableFrom || null,
-        availableUntil: body.availableUntil || null,
-      });
+      const rankSlugs = typeof body.rankSlugs === "string"
+        ? body.rankSlugs.split(",").map((s) => s.trim()).filter(Boolean)
+        : Array.isArray(body.rankSlugs) ? body.rankSlugs.filter(Boolean) : [];
+      await Promise.all([
+        upsertItemSettings(stripePriceId, {
+          categoryId: body.categoryId === "" ? null : body.categoryId,
+          visible: checked(body.visible),
+          sortOrder: body.sortOrder,
+          availableFrom: body.availableFrom || null,
+          availableUntil: body.availableUntil || null,
+        }),
+        setItemRankAccess(stripePriceId, rankSlugs),
+      ]);
       setBannerCookie("success", "Product updated.", res);
     } catch (err) {
       console.error("[webstore-products] save error:", err);

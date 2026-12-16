@@ -54,6 +54,8 @@ vi.mock("../../controllers/webstoreItemSettingsController.js", () => ({
   getAllItemSettings: async () => [...settings.values()],
   getItemSettings: async (id) => settings.get(id) || null,
   upsertItemSettings: vi.fn(async (id, s) => settings.set(id, { stripePriceId: id, ...s })),
+  getAllItemRankAccess: async () => new Map(),
+  setItemRankAccess: vi.fn(async () => {}),
 }));
 
 const stripe = await import("../../lib/webstore/stripeAdmin.mjs");

@@ -140,6 +140,62 @@ export async function reassignItems(fromCategoryId, toCategoryId) {
   return result.affectedRows || 0;
 }
 
+// ---------------------------------------------------------------------------
+// Rank-restricted items
+// ---------------------------------------------------------------------------
+
+function normaliseRankSlugs(value) {
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(",")
+      : [];
+  const seen = new Set();
+  for (const entry of raw) {
+    if (entry === null || entry === undefined) continue;
+    const slug = String(typeof entry === "object" ? (entry.rankSlug ?? "") : entry)
+      .trim()
+      .toLowerCase();
+    if (slug) seen.add(slug);
+  }
+  return [...seen];
+}
+
+export async function getAllItemRankAccess() {
+  const rows = await query(
+    `SELECT stripePriceId, rankSlug FROM webstoreItemRankAccess`
+  );
+  const byPrice = new Map();
+  for (const r of rows) {
+    const key = String(r.stripePriceId);
+    if (!byPrice.has(key)) byPrice.set(key, []);
+    byPrice.get(key).push(r.rankSlug);
+  }
+  return byPrice;
+}
+
+export async function getItemRankAccess(stripePriceId) {
+  const rows = await query(
+    `SELECT rankSlug FROM webstoreItemRankAccess WHERE stripePriceId = ?`,
+    [String(stripePriceId)]
+  );
+  return rows.map((r) => r.rankSlug);
+}
+
+export async function setItemRankAccess(stripePriceId, rankSlugs) {
+  const slugs = normaliseRankSlugs(rankSlugs);
+  const pid = String(stripePriceId);
+  await query(`DELETE FROM webstoreItemRankAccess WHERE stripePriceId = ?`, [pid]);
+  if (slugs.length > 0) {
+    const placeholders = slugs.map(() => "(?, ?)").join(", ");
+    const params = slugs.flatMap((slug) => [pid, slug]);
+    await query(
+      `INSERT INTO webstoreItemRankAccess (stripePriceId, rankSlug) VALUES ${placeholders}`,
+      params
+    );
+  }
+}
+
 /**
  * Drop settings rows whose Stripe price no longer exists.
  *
