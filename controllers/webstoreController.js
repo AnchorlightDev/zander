@@ -446,6 +446,8 @@ export async function getWebstoreItems(preferredCurrency = null) {
         priceCents: amount,
         currency,
         purchaseType: p.type === "recurring" || p.recurring ? "subscription" : "one_time",
+        subscriptionInterval: p.recurring?.interval || null,
+        subscriptionIntervalCount: p.recurring?.interval_count || null,
         fulfillmentType: isPrintify ? "printify" : "digital",
         printify,
         giftable,

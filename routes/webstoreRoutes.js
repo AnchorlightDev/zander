@@ -90,6 +90,26 @@ function isValidMinecraftUsername(name) {
   return typeof name === "string" && /^[A-Za-z0-9_]{1,16}$/.test(name);
 }
 
+function subscriptionBadge(item) {
+  if (item.purchaseType !== "subscription") return "One-time";
+  const count = item.subscriptionIntervalCount || 1;
+  const interval = item.subscriptionInterval || "month";
+  if (interval === "month" && count === 1) return "Monthly";
+  if (interval === "month" && count === 6) return "6 Months";
+  if (interval === "year" && count === 1) return "Yearly";
+  return `${count} ${interval}`;
+}
+
+function intervalSuffix(item) {
+  if (item.purchaseType !== "subscription") return "";
+  const count = item.subscriptionIntervalCount || 1;
+  const interval = item.subscriptionInterval || "month";
+  if (interval === "month" && count === 1) return "/ mo";
+  if (interval === "month" && count === 6) return "/ 6 mo";
+  if (interval === "year" && count === 1) return "/ yr";
+  return `/ ${count} ${interval}`;
+}
+
 /**
  * Build a lookup from Stripe price ID to the curated rank-catalog content: the
  * perk list, a description/image to fall back on, and the category the rank was
@@ -204,7 +224,8 @@ export default function webstoreRoutes(app, config, features) {
           ...item,
           priceDisplay: formatPrice(item.priceCents, item.currency, locale),
           purchaseLabel: item.purchaseType === "subscription" ? "Subscribe" : "Buy Now",
-          badgeLabel: item.purchaseType === "subscription" ? "Monthly" : "One-time",
+          badgeLabel: subscriptionBadge(item),
+          intervalSuffix: intervalSuffix(item),
           // Rich perk breakdown from the rank catalog, when this product is one.
           perks: overlay?.perks || [],
           // Stripe stays the source of truth for name and price; the curated
@@ -235,6 +256,8 @@ export default function webstoreRoutes(app, config, features) {
               label: item.variantLabel || item.displayName,
               priceCents: item.priceCents,
               priceDisplay: item.priceDisplay,
+              intervalSuffix: item.intervalSuffix,
+              purchaseType: item.purchaseType,
               imageUrl: item.imageUrl,
               images: item.images,
             });
@@ -252,6 +275,8 @@ export default function webstoreRoutes(app, config, features) {
               label: item.variantLabel || item.displayName,
               priceCents: item.priceCents,
               priceDisplay: item.priceDisplay,
+              intervalSuffix: item.intervalSuffix,
+              purchaseType: item.purchaseType,
               imageUrl: item.imageUrl,
               images: item.images,
             }],

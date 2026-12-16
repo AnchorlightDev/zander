@@ -145,7 +145,12 @@
                     <div class="mb-2">
                       <select class="form-select form-select-sm ws-variant-select" data-card="ws-<%= item.stripePriceId || item.slug %>">
                         <% item.variants.forEach(function(v, vi) { %>
-                          <option value="<%= v.slug %>" data-label="<%= v.label %>" data-price="<%= v.priceDisplay %>" <%= vi === 0 ? 'selected' : '' %>><%= v.label %></option>
+                          <option value="<%= v.slug %>"
+                            data-label="<%= v.label %>"
+                            data-price="<%= v.priceDisplay %>"
+                            data-suffix="<%= v.intervalSuffix || '' %>"
+                            data-type="<%= v.purchaseType || 'one_time' %>"
+                            <%= vi === 0 ? 'selected' : '' %>><%= v.label %> - <%= v.priceDisplay %><%= v.intervalSuffix ? ' ' + v.intervalSuffix : '' %></option>
                         <% }) %>
                       </select>
                     </div>
@@ -156,8 +161,8 @@
                   <div class="d-flex align-items-center justify-content-between gap-2">
                     <span class="ws-card-price fw-bold">
                       <%= item.priceDisplay %>
-                      <% if (item.purchaseType === 'subscription') { %>
-                        <small class="text-muted fw-normal">/ mo</small>
+                      <% if (item.intervalSuffix) { %>
+                        <small class="text-muted fw-normal ws-interval-suffix"><%= item.intervalSuffix %></small>
                       <% } %>
                     </span>
                     <% if (loggedIn) { %>
@@ -212,7 +217,7 @@
 
               <%# Subscription info banner -%>
               <div id="subscriptionNotice" class="alert alert-info d-none mb-3">
-                <strong>Subscription:</strong> This is a recurring monthly charge.
+                <strong>Subscription:</strong> This is a recurring charge that auto-renews.
                 You can cancel at any time from your Stripe customer portal.
               </div>
 
@@ -426,8 +431,31 @@
     sel.addEventListener("change", function () {
       var card = sel.closest(".ws-card");
       if (!card) return;
+      var opt = sel.options[sel.selectedIndex];
       var btn = card.querySelector(".ws-buy-btn[data-item-slug]");
-      if (btn) btn.dataset.itemSlug = sel.value;
+      if (btn) {
+        btn.dataset.itemSlug = sel.value;
+        btn.dataset.itemType = opt.dataset.type || "one_time";
+        btn.textContent = opt.dataset.type === "subscription" ? "Subscribe" : "Buy Now";
+        btn.dataset.itemAction = btn.textContent;
+      }
+      var priceEl = card.querySelector(".ws-card-price");
+      if (priceEl) {
+        var suffixEl = priceEl.querySelector(".ws-interval-suffix");
+        var price = opt.dataset.price || "";
+        var suffix = opt.dataset.suffix || "";
+        priceEl.childNodes[0].textContent = price + " ";
+        if (suffix) {
+          if (!suffixEl) {
+            suffixEl = document.createElement("small");
+            suffixEl.className = "text-muted fw-normal ws-interval-suffix";
+            priceEl.appendChild(suffixEl);
+          }
+          suffixEl.textContent = suffix;
+        } else if (suffixEl) {
+          suffixEl.remove();
+        }
+      }
     });
   });
 })();
