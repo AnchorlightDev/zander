@@ -74,6 +74,7 @@ import {
   updateSubscriptionPeriod,
   updateSubscriptionStatus,
   upsertSubscription,
+  formatPrice,
 } from "../../controllers/webstoreController.js";
 import {
   createTransaction,
@@ -83,6 +84,7 @@ import {
   planSubscriptionUpdate,
   TERMINAL_SUBSCRIPTION_STATUSES,
 } from "../../lib/webstore/subscriptionStatus.mjs";
+import { sendMail } from "../../controllers/emailController.js";
 
 // ---------------------------------------------------------------------------
 // Stripe signature verification
@@ -248,6 +250,24 @@ export default function webstoreWebhookRoutes(app, config) {
     }
     return res.send({ success: true, received: true });
   });
+
+  // -------------------------------------------------------------------------
+  // POST /api/webstore/printify/webhook
+  // Receives Printify webhook events for shipping updates.
+  // -------------------------------------------------------------------------
+  app.post("/api/webstore/printify/webhook", async function (req, res) {
+    try {
+      const payload = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+      if (Buffer.isBuffer(payload)) {
+        return handlePrintifyEvent(JSON.parse(payload.toString("utf8")), config, res);
+      }
+      await handlePrintifyEvent(payload, config);
+      return res.send({ success: true });
+    } catch (err) {
+      console.error("[webstore] Printify webhook error:", err.message);
+      return res.send({ success: true });
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -336,6 +356,127 @@ async function processWebhookEvent(event, config) {
 
   await completeWebhookEvent(eventId);
   return "processed";
+}
+
+// ---------------------------------------------------------------------------
+// Order confirmation email
+// ---------------------------------------------------------------------------
+
+async function sendOrderConfirmationEmail(purchase, config, { stripeSession } = {}) {
+  const email = purchase.shipEmail
+    || stripeSession?.customer_details?.email
+    || null;
+  if (!email) {
+    console.log(`[webstore] no email on purchase ${purchase.purchaseId} - skipping confirmation email`);
+    return;
+  }
+
+  const siteName = config?.siteConfiguration?.siteName || "Crafting For Christ";
+  const siteUrl = config?.siteConfiguration?.siteUrl || process.env.siteAddress || "";
+  const isPhysical = purchase.fulfillmentType === "printify";
+  const customerName = purchase.shipName || purchase.recipientMinecraftUsername || "there";
+
+  let shippingAddress = "";
+  if (isPhysical) {
+    shippingAddress = [
+      purchase.shipAddress1,
+      purchase.shipAddress2,
+      purchase.shipCity,
+      purchase.shipRegion,
+      purchase.shipZip,
+      (purchase.shipCountry || "").toUpperCase(),
+    ].filter(Boolean).join(", ");
+  }
+
+  try {
+    await sendMail(email, `[${siteName}] Order confirmation #${purchase.purchaseId}`, "orderConfirmation.ejs", {
+      siteName,
+      siteUrl,
+      customerName,
+      purchaseId: purchase.purchaseId,
+      itemName: purchase.itemName || "Webstore purchase",
+      amount: formatPrice(purchase.amountCents, purchase.currency),
+      isPhysical,
+      shippingAddress,
+    });
+  } catch (err) {
+    console.error(`[webstore] failed to send order confirmation for purchase ${purchase.purchaseId}:`, err.message);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Printify webhook handler
+// ---------------------------------------------------------------------------
+
+async function handlePrintifyEvent(payload, config) {
+  if (!payload || !payload.type) return;
+
+  console.log(`[webstore] Printify webhook: ${payload.type}`);
+
+  if (payload.type !== "order:shipping-update") return;
+
+  const resource = payload.resource || {};
+  const externalId = resource.external_id || "";
+  const purchaseId = externalId.startsWith("zander-")
+    ? Number(externalId.slice("zander-".length))
+    : null;
+
+  if (!purchaseId) {
+    console.log(`[webstore] Printify shipping update for unknown external_id: ${externalId}`);
+    return;
+  }
+
+  const purchase = await getPurchaseById(purchaseId);
+  if (!purchase) {
+    console.log(`[webstore] Printify shipping update: purchase ${purchaseId} not found`);
+    return;
+  }
+
+  const shipments = resource.shipments || [];
+  const shipment = shipments[0] || {};
+  const trackingNumber = shipment.tracking_number || null;
+  const trackingUrl = shipment.tracking_url || null;
+  const carrier = shipment.carrier || null;
+
+  await updatePurchasePrintify({
+    purchaseId,
+    printifyStatus: "shipped",
+    status: "fulfilled",
+  });
+
+  console.log(`[webstore] purchase ${purchaseId} marked shipped | tracking=${trackingNumber || "none"}`);
+
+  const email = purchase.shipEmail;
+  if (!email) return;
+
+  const siteName = config?.siteConfiguration?.siteName || "Crafting For Christ";
+  const customerName = purchase.shipName || purchase.recipientMinecraftUsername || "there";
+
+  try {
+    await sendMail(email, `[${siteName}] Your order #${purchaseId} has shipped!`, "orderShipped.ejs", {
+      siteName,
+      customerName,
+      purchaseId,
+      itemName: purchase.itemName || "Your order",
+      trackingNumber,
+      trackingUrl,
+      carrier,
+    });
+  } catch (err) {
+    console.error(`[webstore] failed to send shipping email for purchase ${purchaseId}:`, err.message);
+  }
+
+  await notifyWebstore(
+    config,
+    "📦 Order Shipped",
+    [
+      ["Package", purchase.itemName, false],
+      ["Player", purchase.recipientMinecraftUsername, true],
+      ["Tracking", trackingNumber || "none", true],
+      ["Purchase", `#${purchaseId}`, true],
+    ],
+    Colors.Blue
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -511,6 +652,9 @@ async function handleCheckoutCompleted(event, config) {
     // announced the purchase either, so key the notice off the grant, not wasPending.
     if (!alreadyGranted) await notifyPurchase(config, paidPurchase);
   }
+
+  // --- Order confirmation email (best-effort, never fails the webhook) ---
+  await sendOrderConfirmationEmail(paidPurchase, config, { stripeSession: session });
 }
 
 // ---------------------------------------------------------------------------

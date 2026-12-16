@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Your order has shipped!</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        background-color: #f4f4f4;
+        margin: 0;
+        padding: 0;
+      }
+      .container {
+        max-width: 600px;
+        margin: 40px auto;
+        background: #ffffff;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      }
+      .header {
+        background-color: #28a745;
+        color: #ffffff;
+        padding: 24px;
+        text-align: center;
+      }
+      .content {
+        padding: 24px;
+        color: #333333;
+      }
+      .tracking-box {
+        background: #f8f9fa;
+        border-radius: 6px;
+        padding: 16px;
+        margin: 16px 0;
+        text-align: center;
+      }
+      .tracking-box .label {
+        font-size: 12px;
+        color: #888;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+      }
+      .tracking-box .number {
+        font-size: 18px;
+        font-weight: bold;
+        color: #333;
+        margin-top: 4px;
+      }
+      .footer {
+        padding: 16px;
+        text-align: center;
+        font-size: 12px;
+        color: #888888;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1>Your order has shipped!</h1>
+      </div>
+      <div class="content">
+        <p>Hi <strong><%= customerName %></strong>,</p>
+        <p>Great news! Your order <strong>#<%= purchaseId %></strong> (<%= itemName %>) has been shipped.</p>
+
+        <% if (trackingNumber) { %>
+        <div class="tracking-box">
+          <div class="label"><%= carrier || "Tracking number" %></div>
+          <div class="number"><%= trackingNumber %></div>
+          <% if (trackingUrl) { %>
+          <p style="margin-top:12px;"><a href="<%= trackingUrl %>">Track your package</a></p>
+          <% } %>
+        </div>
+        <% } %>
+
+        <p>Delivery times vary by location. If you have any questions about your order, please contact our staff team.</p>
+      </div>
+      <div class="footer">
+        &copy; <%= new Date().getFullYear() %> <%= siteName %>. All rights reserved.
+      </div>
+    </div>
+  </body>
+</html>
