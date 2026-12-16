@@ -70,6 +70,7 @@ import {
   revokePurchase,
   revokeSubscription,
   updatePurchasePayment,
+  updatePurchasePrintify,
   updatePurchaseStatus,
   updateSubscriptionPeriod,
   updateSubscriptionStatus,

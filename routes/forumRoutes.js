@@ -823,7 +823,8 @@ export default function forumRoutes(
       // A draft or scheduled thread is not public: only its author and
       // moderators can open it (to preview, edit, or publish). To everyone
       // else it simply does not exist.
-      const isOwnThread = getCurrentUserId(req) === discussion.createdBy;
+      const viewerId = getCurrentUserId(req);
+      const isOwnThread = viewerId != null && viewerId === discussion.createdBy;
       const canModerateThread = userCanModerate(req);
       if (discussion.status !== "published" && !isOwnThread && !canModerateThread) {
         await renderForumsView(app, res, req, "session/notFound", { pageTitle: `404 Not Found` }, config, features);
@@ -1178,7 +1179,8 @@ export default function forumRoutes(
       }
 
       const canModerate = userCanModerate(req);
-      const isAuthor = getCurrentUserId(req) === discussion.createdBy;
+      const editUserId = getCurrentUserId(req);
+      const isAuthor = editUserId != null && editUserId === discussion.createdBy;
 
       if (!canModerate && !isAuthor) {
         await renderForumsView(
@@ -1366,7 +1368,8 @@ export default function forumRoutes(
     const { discussion, category } = result;
 
     const canModerate = userCanModerate(req);
-    const isAuthor = getCurrentUserId(req) === discussion.createdBy;
+    const deleteUserId = getCurrentUserId(req);
+    const isAuthor = deleteUserId != null && deleteUserId === discussion.createdBy;
 
     if (!canModerate && !isAuthor) {
       setBannerCookie(
@@ -1859,7 +1862,8 @@ export default function forumRoutes(
     }
 
     const { discussion, category } = result;
-    const isAuthor = getCurrentUserId(req) === discussion.createdBy;
+    const userId = getCurrentUserId(req);
+    const isAuthor = userId != null && userId === discussion.createdBy;
 
     if (!isAuthor && !userCanModerate(req)) {
       setBannerCookie("danger", "You do not have permission to publish this discussion.", res);

@@ -655,17 +655,16 @@ function assertStartsInFuture(event, action) {
 }
 
 export async function approveEvent(eventId, reviewerId, reviewerName) {
+  const id = parseInt(eventId);
   const event = await getEventById(eventId);
   if (!event) throw new Error("Event not found");
   if (event.status !== "pending_review") {
     throw new Error(`Cannot approve event in status '${event.status}'`);
   }
-  // Checked before the status changes: approval publishes immediately, and a
-  // publish refused after this point would strand the event as 'approved'.
   assertStartsInFuture(event, "approve");
 
-  await prisma.events.update({
-    where: { eventId: parseInt(eventId) },
+  const { count } = await prisma.events.updateMany({
+    where: { eventId: id, status: "pending_review" },
     data: {
       status: "approved",
       reviewerId,
@@ -674,9 +673,14 @@ export async function approveEvent(eventId, reviewerId, reviewerName) {
     },
   });
 
-  await logEventAudit(parseInt(eventId), reviewerId, reviewerName, "approved", "Event approved");
+  if (count === 0) {
+    const current = await getEventById(eventId);
+    if (current?.status === "approved" || current?.status === "published") return current;
+    throw new Error(`Cannot approve event in status '${current?.status ?? event.status}'`);
+  }
 
-  // Immediately publish after approval
+  await logEventAudit(id, reviewerId, reviewerName, "approved", "Event approved");
+
   return publishEvent(eventId, reviewerId, reviewerName);
 }
 
@@ -710,14 +714,15 @@ export async function revertToDraft(eventId, actorId, actorName) {
  * Reject an event (admin action).
  */
 export async function rejectEvent(eventId, reviewerId, reviewerName, rejectionNote) {
+  const id = parseInt(eventId);
   const event = await getEventById(eventId);
   if (!event) throw new Error("Event not found");
   if (event.status !== "pending_review") {
     throw new Error(`Cannot reject event in status '${event.status}'`);
   }
 
-  const updated = await prisma.events.update({
-    where: { eventId: parseInt(eventId) },
+  const { count } = await prisma.events.updateMany({
+    where: { eventId: id, status: "pending_review" },
     data: {
       status: "rejected",
       reviewerId,
@@ -725,15 +730,21 @@ export async function rejectEvent(eventId, reviewerId, reviewerName, rejectionNo
     },
   });
 
+  if (count === 0) {
+    const current = await getEventById(eventId);
+    if (current?.status === "rejected") return current;
+    throw new Error(`Cannot reject event in status '${current?.status ?? event.status}'`);
+  }
+
   await logEventAudit(
-    parseInt(eventId),
+    id,
     reviewerId,
     reviewerName,
     "rejected",
     `Event rejected: ${rejectionNote || "No reason provided"}`
   );
 
-  return updated;
+  return prisma.events.findUnique({ where: { eventId: id } });
 }
 
 /**
@@ -790,6 +801,7 @@ function sanitiseExternalLinks(links) {
 }
 
 export async function publishEvent(eventId, actorId, actorName) {
+  const id = parseInt(eventId);
   const event = await getEventById(eventId);
   if (!event) throw new Error("Event not found");
   if (event.status !== "approved") {
@@ -797,16 +809,22 @@ export async function publishEvent(eventId, actorId, actorName) {
   }
   assertStartsInFuture(event, "publish");
 
-  const updated = await prisma.events.update({
-    where: { eventId: parseInt(eventId) },
+  const { count } = await prisma.events.updateMany({
+    where: { eventId: id, status: "approved" },
     data: { status: "published", publishedAt: new Date() },
   });
 
+  if (count === 0) {
+    const current = await getEventById(eventId);
+    if (current?.status === "published") return current;
+    throw new Error(`Cannot publish event in status '${current?.status ?? event.status}'`);
+  }
+
   await scheduleAnnouncementsForEvent(event.eventId);
 
-  await logEventAudit(parseInt(eventId), actorId, actorName, "published", "Event published");
+  await logEventAudit(id, actorId, actorName, "published", "Event published");
 
-  return updated;
+  return prisma.events.findUnique({ where: { eventId: id } });
 }
 
 /**
@@ -923,21 +941,25 @@ export async function updateSyncStatus(eventId, platform, status, error = null, 
  * Upsert event actions (replace all actions for the event).
  */
 export async function upsertEventActions(eventId, actions, actorId, actorName) {
-  await prisma.event_actions.deleteMany({ where: { eventId: parseInt(eventId) } });
+  const id = parseInt(eventId);
 
-  if (Array.isArray(actions) && actions.length > 0) {
-    await prisma.event_actions.createMany({
-      data: actions.map((a) => ({
-        eventId: parseInt(eventId),
-        actionType: a.actionType,
-        trigger: a.trigger || "on_publish",
-        enabled: a.enabled !== undefined ? a.enabled : true,
-        config: a.config || undefined,
-      })),
-    });
-  }
+  await prisma.$transaction(async (tx) => {
+    await tx.event_actions.deleteMany({ where: { eventId: id } });
 
-  await logEventAudit(parseInt(eventId), actorId, actorName, "actions_updated", "Event actions updated");
+    if (Array.isArray(actions) && actions.length > 0) {
+      await tx.event_actions.createMany({
+        data: actions.map((a) => ({
+          eventId: id,
+          actionType: a.actionType,
+          trigger: a.trigger || "on_publish",
+          enabled: a.enabled !== undefined ? a.enabled : true,
+          config: a.config || undefined,
+        })),
+      });
+    }
+  });
+
+  await logEventAudit(id, actorId, actorName, "actions_updated", "Event actions updated");
 }
 
 /** Announcement fields as stored, from an editor/API payload. */
