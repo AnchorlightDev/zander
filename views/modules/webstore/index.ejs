@@ -55,11 +55,28 @@
       const _groups = useCategories
         ? categoryGroups
         : [{ id: null, displayName: null, packages: items }];
+      const _hasTabs = useCategories && _groups.length > 1;
     %>
 
+    <% if (_hasTabs) { %>
+      <ul class="nav nav-pills mb-4 flex-nowrap overflow-auto ws-category-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active" type="button" role="tab" data-ws-filter="all">All</button>
+        </li>
+        <% _groups.forEach(function (group, groupIdx) { %>
+          <% if (group.displayName) { %>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link" type="button" role="tab" data-ws-filter="cat-<%= groupIdx %>"><%= group.displayName %></button>
+            </li>
+          <% } %>
+        <% }) %>
+      </ul>
+    <% } %>
+
     <% _groups.forEach(function (group, groupIdx) { %>
+      <div class="ws-category-section <%= groupIdx > 0 && !_hasTabs ? 'mt-5' : '' %>" data-ws-category="cat-<%= groupIdx %>">
       <% if (group.displayName) { %>
-        <div class="ws-category-header <%= groupIdx > 0 ? 'mt-5' : 'mt-3' %> mb-3">
+        <div class="ws-category-header mb-3">
           <h2 class="h5 mb-0"><%= group.displayName %></h2>
         </div>
       <% } %>
@@ -189,6 +206,7 @@
           </div>
         </div>
         <% }) %>
+      </div>
       </div>
     <% }) %>
 
@@ -456,6 +474,27 @@
           suffixEl.remove();
         }
       }
+    });
+  });
+})();
+</script>
+<script>
+(function () {
+  var tabs = document.querySelectorAll("[data-ws-filter]");
+  if (!tabs.length) return;
+  var sections = document.querySelectorAll("[data-ws-category]");
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      tabs.forEach(function (t) { t.classList.remove("active"); });
+      tab.classList.add("active");
+      var filter = tab.dataset.wsFilter;
+      sections.forEach(function (sec) {
+        if (filter === "all" || sec.dataset.wsCategory === filter) {
+          sec.style.display = "";
+        } else {
+          sec.style.display = "none";
+        }
+      });
     });
   });
 })();
