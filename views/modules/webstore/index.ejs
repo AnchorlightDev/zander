@@ -141,6 +141,15 @@
                 <% } %>
 
                 <div class="ws-card-footer mt-auto">
+                  <% if (item.variants && item.variants.length > 1) { %>
+                    <div class="mb-2">
+                      <select class="form-select form-select-sm ws-variant-select" data-card="ws-<%= item.stripePriceId || item.slug %>">
+                        <% item.variants.forEach(function(v, vi) { %>
+                          <option value="<%= v.slug %>" data-label="<%= v.label %>" data-price="<%= v.priceDisplay %>" <%= vi === 0 ? 'selected' : '' %>><%= v.label %></option>
+                        <% }) %>
+                      </select>
+                    </div>
+                  <% } %>
                   <% if (item.purchaseLimit) { %>
                     <p class="small text-muted mb-2">Limit <%= item.purchaseLimit %> per account</p>
                   <% } %>
@@ -409,6 +418,18 @@
     target.style.boxShadow = '0 0 0 3px var(--bs-primary)';
     setTimeout(function () { target.style.boxShadow = ''; }, 2000);
   }, 200);
+})();
+</script>
+<script>
+(function () {
+  document.querySelectorAll(".ws-variant-select").forEach(function (sel) {
+    sel.addEventListener("change", function () {
+      var card = sel.closest(".ws-card");
+      if (!card) return;
+      var btn = card.querySelector(".ws-buy-btn[data-item-slug]");
+      if (btn) btn.dataset.itemSlug = sel.value;
+    });
+  });
 })();
 </script>
 <script src="/js/userAutocomplete.js"></script>

@@ -222,7 +222,48 @@ export default function webstoreRoutes(app, config, features) {
         };
       });
 
-      categoryGroups = groupByCategory(decorated, { publicOnly: true })
+      // Merge items sharing a variant_group into one card with a variants array.
+      const variantGrouped = [];
+      const variantMap = new Map();
+      for (const item of decorated) {
+        if (item.variantGroup) {
+          const existing = variantMap.get(item.variantGroup);
+          if (existing) {
+            existing.variants.push({
+              slug: item.slug,
+              stripePriceId: item.stripePriceId,
+              label: item.variantLabel || item.displayName,
+              priceCents: item.priceCents,
+              priceDisplay: item.priceDisplay,
+              imageUrl: item.imageUrl,
+              images: item.images,
+            });
+            // Merge images from all variants into the parent
+            if (item.images && item.images.length) {
+              existing.images = [...(existing.images || []), ...item.images];
+            }
+            continue;
+          }
+          const grouped = {
+            ...item,
+            variants: [{
+              slug: item.slug,
+              stripePriceId: item.stripePriceId,
+              label: item.variantLabel || item.displayName,
+              priceCents: item.priceCents,
+              priceDisplay: item.priceDisplay,
+              imageUrl: item.imageUrl,
+              images: item.images,
+            }],
+          };
+          variantMap.set(item.variantGroup, grouped);
+          variantGrouped.push(grouped);
+        } else {
+          variantGrouped.push({ ...item, variants: null });
+        }
+      }
+
+      categoryGroups = groupByCategory(variantGrouped, { publicOnly: true })
         .map((g) => ({
           ...g,
           packages: g.packages.filter((p) =>
@@ -409,7 +450,16 @@ export default function webstoreRoutes(app, config, features) {
     // --- Per-account purchase limit (applies to every fulfilment path) ---
     if (item.purchaseLimit) {
       try {
-        const already = await countUserItemPurchases(req.session.user.userId, item.slug);
+        // When a purchase_limit_group is set, count purchases across all items
+        // in the group (e.g. variant colours that share one limit).
+        let slugsToCount = item.slug;
+        if (item.purchaseLimitGroup) {
+          const allItems = await getWebstoreItems();
+          slugsToCount = allItems
+            .filter((i) => i.purchaseLimitGroup === item.purchaseLimitGroup)
+            .map((i) => i.slug);
+        }
+        const already = await countUserItemPurchases(req.session.user.userId, slugsToCount);
         if (already >= item.purchaseLimit) {
           console.log(`[webstore] checkout refused, per-account limit reached | user=${req.session.user.userId} item=${item.slug} limit=${item.purchaseLimit} owned=${already}`);
           setBannerCookie(

@@ -423,6 +423,18 @@ export async function getWebstoreItems(preferredCurrency = null) {
       // times one account can buy this item. Absent / <= 0 means unlimited.
       const parsedLimit = Number.parseInt(meta.purchase_limit, 10);
       const purchaseLimit = Number.isInteger(parsedLimit) && parsedLimit > 0 ? parsedLimit : null;
+      const purchaseLimitGroup =
+        typeof meta.purchase_limit_group === "string" && meta.purchase_limit_group.trim()
+          ? meta.purchase_limit_group.trim()
+          : null;
+      const variantGroup =
+        typeof meta.variant_group === "string" && meta.variant_group.trim()
+          ? meta.variant_group.trim()
+          : null;
+      const variantLabel =
+        typeof meta.variant_label === "string" && meta.variant_label.trim()
+          ? meta.variant_label.trim()
+          : null;
       return {
         slug: p.id,
         stripePriceId: p.id,
@@ -438,6 +450,9 @@ export async function getWebstoreItems(preferredCurrency = null) {
         printify,
         giftable,
         purchaseLimit,
+        purchaseLimitGroup,
+        variantGroup,
+        variantLabel,
         sortKey,
         stripeCategory,
       };
@@ -627,12 +642,15 @@ export async function getPurchaseByPaymentIntentId(paymentIntentId) {
  */
 export async function countUserItemPurchases(userId, itemSlug) {
   if (!userId || !itemSlug) return 0;
+  const slugs = Array.isArray(itemSlug) ? itemSlug : [itemSlug];
+  if (!slugs.length) return 0;
+  const placeholders = slugs.map(() => "?").join(",");
   const rows = await query(
     `SELECT COUNT(*) AS total
        FROM webstorePurchases
-      WHERE userId = ? AND itemSlug = ?
+      WHERE userId = ? AND itemSlug IN (${placeholders})
         AND status IN ('paid', 'fulfilled')`,
-    [userId, itemSlug]
+    [userId, ...slugs]
   );
   return Number(rows[0]?.total || 0);
 }
