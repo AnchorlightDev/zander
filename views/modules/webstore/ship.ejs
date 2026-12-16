@@ -141,17 +141,13 @@
   };
 
   var debounce = null;
-  var lastQuery = "";
+  var controller = null;
 
   input.addEventListener("input", function () {
     var q = (input.value || "").trim();
-    if (q.length < 4 || q === lastQuery) {
-      if (q.length < 4) hide();
-      return;
-    }
-    lastQuery = q;
+    if (q.length < 3) { hide(); return; }
     clearTimeout(debounce);
-    debounce = setTimeout(function () { search(q); }, 400);
+    debounce = setTimeout(function () { search(q); }, 350);
   });
 
   input.addEventListener("keydown", function (e) {
@@ -168,51 +164,70 @@
   }
 
   function search(q) {
-    var url = "https://nominatim.openstreetmap.org/search"
+    if (controller) controller.abort();
+    controller = new AbortController();
+
+    var url = "https://photon.komoot.io/api/"
       + "?q=" + encodeURIComponent(q)
-      + "&format=json&addressdetails=1&limit=5";
+      + "&limit=5&lang=en";
 
-    fetch(url, {
-      headers: { "Accept-Language": "en" }
-    })
+    fetch(url, { signal: controller.signal })
     .then(function (r) { return r.json(); })
-    .then(function (results) {
+    .then(function (data) {
       list.innerHTML = "";
-      if (!results || !results.length) { hide(); return; }
+      var features = (data && data.features) || [];
+      if (!features.length) { hide(); return; }
 
-      results.forEach(function (place) {
+      features.forEach(function (f) {
+        var p = f.properties || {};
+        var label = formatLabel(p);
         var btn = document.createElement("button");
         btn.type = "button";
         btn.className = "list-group-item list-group-item-action py-2 small";
-        btn.textContent = place.display_name;
-        btn.addEventListener("click", function () { pick(place); });
+        btn.textContent = label;
+        btn.addEventListener("click", function () { pick(p); });
         list.appendChild(btn);
       });
       list.style.display = "block";
     })
-    .catch(function () { hide(); });
+    .catch(function (err) {
+      if (err.name !== "AbortError") hide();
+    });
   }
 
-  function pick(place) {
-    var a = place.address || {};
+  function formatLabel(p) {
+    var parts = [];
+    if (p.housenumber && p.street) parts.push(p.housenumber + " " + p.street);
+    else if (p.street) parts.push(p.street);
+    else if (p.name) parts.push(p.name);
+    if (p.suburb) parts.push(p.suburb);
+    if (p.city) parts.push(p.city);
+    if (p.state) parts.push(p.state);
+    if (p.postcode) parts.push(p.postcode);
+    if (p.country) parts.push(p.country);
+    return parts.join(", ") || p.name || "";
+  }
 
-    var street = [a.house_number, a.road].filter(Boolean).join(" ");
+  function pick(p) {
+    var street = [p.housenumber, p.street].filter(Boolean).join(" ");
     if (street) input.value = street;
+    else if (p.name) input.value = p.name;
 
     if (fields.city) {
-      fields.city.value = a.suburb || a.city || a.town || a.village || a.hamlet || "";
+      fields.city.value = p.suburb || p.city || p.district || "";
     }
     if (fields.region) {
-      fields.region.value = a.state || a.county || "";
+      fields.region.value = p.state || "";
     }
     if (fields.zip) {
-      fields.zip.value = a.postcode || "";
+      fields.zip.value = p.postcode || "";
     }
     if (fields.country) {
-      fields.country.value = (a.country_code || "").toUpperCase();
+      fields.country.value = (p.countrycode || "").toUpperCase();
     }
 
     hide();
+    input.focus();
   }
 })();
 </script>

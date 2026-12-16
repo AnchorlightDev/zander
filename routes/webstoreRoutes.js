@@ -36,6 +36,7 @@ import {
   isPhysicalItem,
   quotePhysicalShipping,
   countUserItemPurchases,
+  getPurchaseBySessionId,
 } from "../controllers/webstoreController.js";
 import { isPrintifyConfigured, PrintifyError } from "../lib/printify/client.mjs";
 import { getAllCategories } from "../controllers/webstoreCategoryController.js";
@@ -670,6 +671,14 @@ export default function webstoreRoutes(app, config, features) {
     const sessionId = req.query?.session_id || "unknown";
     console.log(`[webstore] thank-you page visited | user=${req.session.user.userId} sessionId=${sessionId}`);
 
+    let isPhysical = false;
+    try {
+      const purchase = sessionId !== "unknown" ? await getPurchaseBySessionId(sessionId) : null;
+      isPhysical = purchase?.fulfillmentType === "printify";
+    } catch (err) {
+      console.error("[webstore] thank-you: failed to look up purchase:", err.message);
+    }
+
     return res.view("modules/webstore/thank-you", {
       pageTitle: "Thank You",
       pageDescription: "Your purchase is being processed.",
@@ -678,6 +687,7 @@ export default function webstoreRoutes(app, config, features) {
       features,
       globalImage: await getGlobalImage(),
       announcementWeb: await getWebAnnouncement(),
+      isPhysical,
       // discord_role perks are deferred until the recipient links Discord;
       // linking re-drives them (retryDeferredDiscordRoles), so prompt here.
       discordLinked: Boolean(req.session.user.discordID),
