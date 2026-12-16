@@ -244,9 +244,13 @@ export default function webstoreRoutes(app, config, features) {
       });
 
       // Merge items sharing a variant_group into one card with a variants array.
+      // Sort by sortOrder first so the lowest-ordered variant becomes the card.
+      const sortedForVariants = [...decorated].sort(
+        (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.displayName.localeCompare(b.displayName)
+      );
       const variantGrouped = [];
       const variantMap = new Map();
-      for (const item of decorated) {
+      for (const item of sortedForVariants) {
         if (item.variantGroup) {
           const existing = variantMap.get(item.variantGroup);
           if (existing) {
@@ -258,6 +262,7 @@ export default function webstoreRoutes(app, config, features) {
               priceDisplay: item.priceDisplay,
               intervalSuffix: item.intervalSuffix,
               purchaseType: item.purchaseType,
+              sortOrder: item.sortOrder || 0,
               imageUrl: item.imageUrl,
               images: item.images,
             });
@@ -277,6 +282,7 @@ export default function webstoreRoutes(app, config, features) {
               priceDisplay: item.priceDisplay,
               intervalSuffix: item.intervalSuffix,
               purchaseType: item.purchaseType,
+              sortOrder: item.sortOrder || 0,
               imageUrl: item.imageUrl,
               images: item.images,
             }],
@@ -285,6 +291,12 @@ export default function webstoreRoutes(app, config, features) {
           variantGrouped.push(grouped);
         } else {
           variantGrouped.push({ ...item, variants: null });
+        }
+      }
+      // Sort variants within each group by sortOrder.
+      for (const item of variantGrouped) {
+        if (item.variants) {
+          item.variants.sort((a, b) => a.sortOrder - b.sortOrder);
         }
       }
 
