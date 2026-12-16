@@ -59,10 +59,11 @@
             <div class="form-text">For your order confirmation and shipping updates.</div>
           </div>
 
-          <div class="mb-3">
+          <div class="mb-3 position-relative">
             <label for="shipAddress1" class="form-label">Address line 1</label>
             <input type="text" class="form-control" id="shipAddress1" name="shipAddress1" required maxlength="190"
-                   autocomplete="address-line1">
+                   autocomplete="off" placeholder="Start typing your address...">
+            <div id="addressSuggestions" class="list-group position-absolute w-100 shadow" style="z-index:1050; max-height:220px; overflow-y:auto; display:none;"></div>
           </div>
 
           <div class="mb-3">
@@ -125,5 +126,95 @@
 
   </div>
 </section>
+
+<script>
+(function () {
+  var input = document.getElementById("shipAddress1");
+  var list = document.getElementById("addressSuggestions");
+  if (!input || !list) return;
+
+  var fields = {
+    city: document.getElementById("shipCity"),
+    region: document.getElementById("shipRegion"),
+    zip: document.getElementById("shipZip"),
+    country: document.getElementById("shipCountry"),
+  };
+
+  var debounce = null;
+  var lastQuery = "";
+
+  input.addEventListener("input", function () {
+    var q = (input.value || "").trim();
+    if (q.length < 4 || q === lastQuery) {
+      if (q.length < 4) hide();
+      return;
+    }
+    lastQuery = q;
+    clearTimeout(debounce);
+    debounce = setTimeout(function () { search(q); }, 400);
+  });
+
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") hide();
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!input.contains(e.target) && !list.contains(e.target)) hide();
+  });
+
+  function hide() {
+    list.style.display = "none";
+    list.innerHTML = "";
+  }
+
+  function search(q) {
+    var url = "https://nominatim.openstreetmap.org/search"
+      + "?q=" + encodeURIComponent(q)
+      + "&format=json&addressdetails=1&limit=5";
+
+    fetch(url, {
+      headers: { "Accept-Language": "en" }
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (results) {
+      list.innerHTML = "";
+      if (!results || !results.length) { hide(); return; }
+
+      results.forEach(function (place) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "list-group-item list-group-item-action py-2 small";
+        btn.textContent = place.display_name;
+        btn.addEventListener("click", function () { pick(place); });
+        list.appendChild(btn);
+      });
+      list.style.display = "block";
+    })
+    .catch(function () { hide(); });
+  }
+
+  function pick(place) {
+    var a = place.address || {};
+
+    var street = [a.house_number, a.road].filter(Boolean).join(" ");
+    if (street) input.value = street;
+
+    if (fields.city) {
+      fields.city.value = a.suburb || a.city || a.town || a.village || a.hamlet || "";
+    }
+    if (fields.region) {
+      fields.region.value = a.state || a.county || "";
+    }
+    if (fields.zip) {
+      fields.zip.value = a.postcode || "";
+    }
+    if (fields.country) {
+      fields.country.value = (a.country_code || "").toUpperCase();
+    }
+
+    hide();
+  }
+})();
+</script>
 
 <%- include("../../modules/footer.ejs") %>
