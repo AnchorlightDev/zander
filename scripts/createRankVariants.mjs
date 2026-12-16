@@ -151,11 +151,11 @@ async function insertCommands(conn, priceId, grantCommands, revokeCommands) {
 }
 
 async function upsertItemSettings(conn, priceId, categoryName, sortOrder, visible) {
-  const catRows = await conn.execute(
-    `SELECT categoryId FROM webstoreCategories WHERE displayName = ? LIMIT 1`,
+  const [catRows] = await conn.execute(
+    `SELECT id FROM webstoreCategories WHERE name = ? LIMIT 1`,
     [categoryName]
   );
-  const categoryId = catRows[0]?.[0]?.categoryId || null;
+  const categoryId = catRows[0]?.id || null;
 
   await conn.execute(
     `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder)
