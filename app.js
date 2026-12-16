@@ -115,7 +115,7 @@ import siteRoutes from "./routes/index.js";
 import apiRoutes from "./api/routes/index.js";
 import uploadApiRoute from "./api/routes/upload.js";
 import apiRedirectRoutes from "./api/internal_redirect/index.js";
-import webstoreWebhookRoutes from "./api/internal_redirect/webstore.js";
+import webstoreWebhookRoutes, { printifyWebhookRoute } from "./api/internal_redirect/webstore.js";
 import configApiRoute from "./api/routes/config.js";
 
 // API token authentication
@@ -494,6 +494,10 @@ const buildApp = async () => {
     }
     next();
   });
+
+  // Printify webhook — uses the normal JSON parser (not raw body) so Printify's
+  // URL validation succeeds. Registered outside the Stripe raw-body scope.
+  printifyWebhookRoute(app, config);
 
   await app.register(
     async (instance) => {

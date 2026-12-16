@@ -251,18 +251,17 @@ export default function webstoreWebhookRoutes(app, config) {
     return res.send({ success: true, received: true });
   });
 
-  // -------------------------------------------------------------------------
-  // POST /api/webstore/printify/webhook
-  // Receives Printify webhook events for shipping updates.
-  // Printify validates the URL on registration by POSTing to it.
-  // -------------------------------------------------------------------------
+}
+
+// ---------------------------------------------------------------------------
+// Printify webhook route — registered separately (outside the raw-body scope)
+// so it uses the normal Fastify JSON parser and passes Printify's URL validation.
+// ---------------------------------------------------------------------------
+
+export function printifyWebhookRoute(app, config) {
   app.post("/api/webstore/printify/webhook", async function (req, res) {
     try {
-      let payload = req.body;
-      if (Buffer.isBuffer(payload)) payload = payload.toString("utf8");
-      if (typeof payload === "string") {
-        payload = payload.trim() ? JSON.parse(payload) : {};
-      }
+      const payload = req.body;
       if (payload && payload.type) {
         await handlePrintifyEvent(payload, config);
       }
