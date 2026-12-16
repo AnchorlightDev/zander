@@ -465,7 +465,7 @@ export async function countPendingByForm() {
 }
 
 /** userId -> username for everyone named on these submissions, in one query. */
-async function usernameMap(submissions) {
+export async function usernameMap(submissions) {
   const userIds = [...new Set(submissions.flatMap((s) => [s.userId, s.reviewedBy]).filter(Boolean))];
   if (!userIds.length) return new Map();
 

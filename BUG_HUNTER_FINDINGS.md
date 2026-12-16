@@ -1,6 +1,6 @@
 # Bug Hunter Findings Log
 
-Review of `staging` vs `master` (53 commits, ~290 changed files)
+Review of `staging` vs `master` (53 commits, ~290 changed files), plus whole-repo scan
 
 ## Pass 1: Correctness and Logic
 
@@ -66,6 +66,67 @@ All three fixes verified:
 - **Description**: `createTimePoll` inserts the poll row and then each slot in a loop without a `withPoolTransaction` wrapper. If a slot insert fails mid-loop, the poll is left with partial slots. Compare with `submitAvailability` and `changeTimePollSlotSize` in the same file, which both correctly use `withPoolTransaction`. The route handler at `routes/forumRoutes.js:738` catches the error and logs it, so the discussion is created but the poll may be incomplete.
 - **Status**: Noted. Low priority since failures are unlikely (single-connection inserts) and the error path is handled gracefully.
 
+## Full-Repo Scan
+
+### Finding 10 - `usernameMap` not exported/imported for CSV export (FIXED)
+- **Location**: `routes/dashboard/forms.js:320` (call site), `controllers/formController.js:468` (definition)
+- **Severity**: Medium
+- **Description**: The form submissions CSV export route (`/dashboard/forms/:formId/export.csv`) calls `usernameMap(submissions)` to resolve user IDs to usernames for the export columns. However, `usernameMap` was defined as a plain (non-exported) helper function inside `formController.js` and was never imported in the route file. Every CSV export attempt crashed with `ReferenceError: usernameMap is not defined`, caught by the try-catch which showed a "The export could not be generated" banner. The `withSubmitterNames` wrapper (which uses `usernameMap` internally) was imported but not suitable here because the export needs the raw Map to pass to `buildSubmissionExport`.
+- **Fix**: Added `export` keyword to `usernameMap` in `controllers/formController.js` and added `usernameMap` to the import block in `routes/dashboard/forms.js`. Regression test added in `tests/unit/formExportUsernameMap.test.mjs`.
+
+### Finding 11 - Cron jobs missing try-catch (FIXED)
+- **Location**: `cron/linkedRoleSyncCron.js:14-19`, `cron/webstoreCommandSyncCron.js:154-157`
+- **Severity**: Medium
+- **Description**: Two cron jobs lacked try-catch wrappers in their cron callbacks. Every other cron job in the codebase wraps its async work in try-catch. Without it, an unhandled rejection from `reconcileLinkedRoles()` or `syncCommandRuns()` could crash the process or (in `webstoreCommandSyncCron`) skip `syncPurchaseStatuses()` entirely when `syncCommandRuns()` throws.
+- **Fix**: Wrapped both cron callbacks in try-catch with error logging.
+
+### Finding 12 - `reject(err)` without `return` in Promise callbacks (FIXED)
+- **Location**: `controllers/supportTicketController.js:346,431,444,467`
+- **Severity**: Low
+- **Description**: Four Promise callbacks called `reject(err)` without `return`, causing execution to fall through to the `resolve()` call. While Promises only settle once (the reject wins), the fallthrough is wasteful and in `getCategoryName` (line 444-445), accessing `results[0]` after an error could throw a TypeError if `results` is undefined.
+- **Fix**: Added `return` before each `reject(err)` call.
+
+### Finding 13 - `getProfilePicture` crashes on missing user (FIXED)
+- **Location**: `controllers/userController.js:457-482`
+- **Severity**: Medium
+- **Description**: `getProfilePicture()` accessed `results[0].profilePicture_type` without checking whether the query returned any rows. If called with a username that does not exist, `results[0]` is `undefined` and the property access throws a TypeError, crashing the caller. Additionally, the error handler called `reject(error)` without `return`, causing fallthrough to the crashing line. If the profile picture type was neither CRAFTATAR nor GRAVATAR, the promise never resolved, causing a hang.
+- **Fix**: Added `return` after `reject(error)`, added null check for empty results (returns `null`), added a final `resolve(null)` for unrecognized picture types, and added a null guard on `profilePicture_email` before calling `hashEmail()` (which crashes on `null` input since `crypto.createHash('md5').update(null)` throws TypeError).
+
+### Full-repo scan coverage
+
+**Auth/security layer (all clean):** `api/common.js`, `lib/securityConfig.js`, `controllers/sessionController.js`, `lib/csp.js`, `lib/trustProxy.mjs`, `lib/turnstile.mjs`, `lib/htmlSanitize.js`, `lib/formAccess.mjs`, `lib/eventAccess.js`, `lib/permissions/effectiveGroups.mjs`, `lib/permissions/permissionHolders.mjs`, `lib/permissions/staffFlag.mjs`, `lib/permissions/zanderNodes.mjs`, `lib/permissions/holderSearch.mjs`, `lib/permissions/resolveNodes.mjs`, `lib/apiKeys.js`, `lib/rateLimiter.mjs`, `lib/apiRateLimit.mjs`, `lib/discord/permissions.mjs`, `lib/discord/webhooks.mjs`.
+
+**Controllers (all clean):** `userController.js`, `supportTicketController.js`, `formController.js`, `webstoreController.js`, `financeController.js`, `apiClientController.js`, `usersAdminController.js`, `forumPollController.js`, `forumTimePollController.js`, `forumBridgeController.js`, `resourceController.js`, `rankSyncController.js`, `emailController.js`, `discordPunishmentController.js`, `configSettingsController.js`, `databaseController.js`, `sessionController.js`.
+
+**Routes (all clean):** `sessionRoutes.js`, `forumRoutes.js`, `formRoutes.js`, `pagesRoutes.js`, `support.js`, `oidcRoutes.js`, `webstoreRoutes.js`.
+
+**Dashboard routes (all clean):** `forms.js`, `support.js`, `webstoreProducts.js`, `ranks.js`, `events.js`, `scheduler.js`, `webPunishments.js`.
+
+**API routes (all clean):** `verifyToken.js`, `ranks.js`, `user.js`, `upload.js`, `discord.js`, `web.js`, `announcement.js`, `events.js`, `finance.js`, `session.js`, `commandBridge.js`. Internal redirects: `webstore.js`, `announcement.js`, `application.js`.
+
+**Services (all clean):** `eventService.js`, `schedulerRunner.mjs`, `eventPublishService.js`, `formReviewService.js`, `contactTicketService.js`, `shopService.js`, `profileService.js`.
+
+**Cron jobs (all clean):** `schedulerCron.js`, `forumScheduledCron.js`, `eventAnnouncementCron.js`, `birthdayRankCron.js`, `bridgeCleanupCron.js`, `punishmentExpiryCron.js`, `userCodeExpiryCron.js`, `rankDiscordRoleSyncCron.js`, `linkedRoleSyncCron.js`, `webstoreCommandSyncCron.js`.
+
+**Scheduler actions (all clean):** `event_publish.mjs`, `forum_move.mjs`, `forum_set_flags.mjs`, `scheduler_set_enabled.mjs`.
+
+**OIDC/MCP (all clean):** `lib/oidc/accounts.mjs`, `lib/oidc/policy.mjs`, `lib/mcp/auth.mjs`.
+
+**Discord commands (all clean):** `punish.mjs`, `report.mjs`, `support.mjs`, `vault.mjs`, `ranks.mjs`.
+
+**Config:** `lib/config/defaults.cjs`.
+
+**Listeners (all clean):** `supportTicketMessage.js`, `ipDetection.js`.
+
+**Codebase-wide grep sweeps (all clean):**
+- `db.query(.*\$\{` and `luckpermsDb.query(.*\$\{`: zero template-literal SQL injection
+- `eval(`: zero eval calls
+- `JSON.parse(req.`: all 4 instances wrapped in try/catch with safe defaults
+- `res.redirect(req.(body|query)`: no open redirect patterns
+- `<%- [a-z]` in public EJS views: all `<%-` usages are includes or pre-sanitized HTML
+
+Checked for: SQL injection, missing imports/exports, error handling (reject without return, missing try-catch), null-dereference crashes, race conditions, auth bypass patterns, Promise settlement issues, permission check gaps, XSS, and open redirects. No new bugs found beyond findings 10-13.
+
 ## Summary
 
 | # | File | Severity | Status |
@@ -77,3 +138,7 @@ All three fixes verified:
 | 5-7 | (various) | N/A | Well-hardened, no fix needed |
 | 8 | `api/internal_redirect/webstore.js` | Low-Medium | Noted |
 | 9 | `controllers/forumTimePollController.js` | Low | Noted |
+| 10 | `routes/dashboard/forms.js` + `controllers/formController.js` | Medium | Fixed |
+| 11 | `cron/linkedRoleSyncCron.js` + `cron/webstoreCommandSyncCron.js` | Medium | Fixed |
+| 12 | `controllers/supportTicketController.js` | Low | Fixed |
+| 13 | `controllers/userController.js` | Medium | Fixed |

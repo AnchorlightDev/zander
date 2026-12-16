@@ -12,9 +12,13 @@ import cron from "node-cron";
 import { reconcileLinkedRoles } from "../lib/discord/linkedRoleSync.mjs";
 
 const linkedRoleTask = cron.schedule("*/30 * * * *", async () => {
-  const result = await reconcileLinkedRoles();
-  if (result.ok && (result.added || result.removed)) {
-    console.log(`[linkedRoleSyncCron] Linked role: +${result.added} / -${result.removed}`);
+  try {
+    const result = await reconcileLinkedRoles();
+    if (result.ok && (result.added || result.removed)) {
+      console.log(`[linkedRoleSyncCron] Linked role: +${result.added} / -${result.removed}`);
+    }
+  } catch (error) {
+    console.error("[linkedRoleSyncCron] reconcileLinkedRoles failed:", error);
   }
 });
 

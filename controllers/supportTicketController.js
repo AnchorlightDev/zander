@@ -343,7 +343,7 @@ async function buildAvatarUrl(profile) {
 export async function getSupportCategories() {
   return new Promise((resolve, reject) => {
     db.query("SELECT * FROM supportTicketCategories", (err, results) => {
-      if (err) reject(err);
+      if (err) return reject(err);
       resolve(results);
     });
   });
@@ -428,7 +428,7 @@ export async function getSupportCategoriesWithPermissions() {
     db.query(
       "SELECT c.*, GROUP_CONCAT(p.roleId) as permissions FROM supportTicketCategories c LEFT JOIN supportTicketCategoryPermissions p ON c.categoryId = p.categoryId GROUP BY c.categoryId",
       (err, results) => {
-        if (err) reject(err);
+        if (err) return reject(err);
         resolve(results);
       }
     );
@@ -441,7 +441,7 @@ export async function getCategoryName(categoryId) {
       "SELECT name FROM supportTicketCategories WHERE categoryId = ?",
       [categoryId],
       (err, results) => {
-        if (err) reject(err);
+        if (err) return reject(err);
         resolve(results[0] ? results[0].name : "");
       }
     );
@@ -464,7 +464,7 @@ export async function addCategoryPermission(categoryId, roleId) {
           "INSERT INTO supportTicketCategoryPermissions (categoryId, roleId) VALUES (?, ?)",
           [categoryId, roleId],
           (err, results) => {
-            if (err) reject(err);
+            if (err) return reject(err);
             resolve(results);
           }
         );

@@ -461,7 +461,11 @@ export async function getProfilePicture(username) {
       [username],
       async function (error, results, fields) {
         if (error) {
-          reject(error);
+          return reject(error);
+        }
+
+        if (!results || !results.length) {
+          return resolve(null);
         }
 
         let profilePictureType = results[0].profilePicture_type;
@@ -473,9 +477,12 @@ export async function getProfilePicture(username) {
 
         if (profilePictureType == "GRAVATAR") {
           let email = results[0].profilePicture_email;
-          let emailHash = await hashEmail(email); // Await here
+          if (!email) return resolve(null);
+          let emailHash = await hashEmail(email);
           return resolve(`https://gravatar.com/avatar/${emailHash}?size=300`);
         }
+
+        resolve(null);
       }
     );
   });
