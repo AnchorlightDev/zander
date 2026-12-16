@@ -237,6 +237,22 @@ export async function createStripeCheckoutSession({
   body.append("metadata[isAnonymous]", isGift && isAnonymous ? "true" : "false");
   body.append("metadata[fulfillmentType]", item.fulfillmentType === "printify" ? "printify" : "digital");
 
+  const paymentDescription = isGift
+    ? `${item.name} - purchased by ${purchaserMinecraftUsername} for ${recipientMinecraftUsername}`
+    : `${item.name} - ${recipientMinecraftUsername}`;
+
+  if (mode === "payment") {
+    body.append("payment_intent_data[description]", paymentDescription);
+    body.append("payment_intent_data[metadata][username]", recipientMinecraftUsername);
+    body.append("payment_intent_data[metadata][purchaser]", purchaserMinecraftUsername);
+    body.append("payment_intent_data[metadata][userId]", String(userId));
+  } else {
+    body.append("subscription_data[description]", paymentDescription);
+    body.append("subscription_data[metadata][username]", recipientMinecraftUsername);
+    body.append("subscription_data[metadata][purchaser]", purchaserMinecraftUsername);
+    body.append("subscription_data[metadata][userId]", String(userId));
+  }
+
   // Physical order: add the pre-quoted shipping as a fixed-amount shipping
   // option (auto-selected, as it is the only one). Currency must match the
   // session currency, so callers pass the item's own currency here.
