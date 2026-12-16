@@ -65,7 +65,25 @@
         <% group.packages.forEach(function (item) { %>
         <div class="col-lg-4 col-md-6 col-sm-12">
           <div class="card h-100 shadow-sm" id="ws-<%= item.stripePriceId || item.slug %>">
-            <% if (item.imageUrl) { %>
+            <% if (item.images && item.images.length > 1) { %>
+              <div id="carousel-<%= item.stripePriceId %>" class="carousel slide card-img-top" data-bs-ride="carousel" style="height:160px;">
+                <div class="carousel-inner h-100">
+                  <% item.images.forEach(function(imgSrc, idx) { %>
+                    <div class="carousel-item h-100 <%= idx === 0 ? 'active' : '' %>">
+                      <img src="<%= imgSrc %>" alt="<%= item.displayName %>" class="d-block mx-auto h-100" style="object-fit:contain; padding:16px;">
+                    </div>
+                  <% }) %>
+                </div>
+                <button class="carousel-control-prev" type="button" data-bs-target="#carousel-<%= item.stripePriceId %>" data-bs-slide="prev">
+                  <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+                  <span class="visually-hidden">Previous</span>
+                </button>
+                <button class="carousel-control-next" type="button" data-bs-target="#carousel-<%= item.stripePriceId %>" data-bs-slide="next">
+                  <span class="carousel-control-next-icon" aria-hidden="true"></span>
+                  <span class="visually-hidden">Next</span>
+                </button>
+              </div>
+            <% } else if (item.imageUrl) { %>
               <img src="<%= item.imageUrl %>" alt="<%= item.displayName %>" class="card-img-top" style="height:160px; object-fit:contain; padding:16px;">
             <% } %>
             <div class="card-body d-flex flex-column">

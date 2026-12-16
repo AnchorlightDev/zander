@@ -430,6 +430,7 @@ export async function getWebstoreItems(preferredCurrency = null) {
         displayName: p.product?.name || p.nickname || p.id,
         description: p.product?.description || "",
         imageUrl: p.product?.images?.[0] || null,
+        images: Array.isArray(p.product?.images) && p.product.images.length ? p.product.images : [],
         priceCents: amount,
         currency,
         purchaseType: p.type === "recurring" || p.recurring ? "subscription" : "one_time",
