@@ -6,6 +6,7 @@
 import { getGlobalImage, isFeatureWebRouteEnabled } from "../api/common.js";
 import { getWebAnnouncement } from "../controllers/announcementController.js";
 import { getUpcomingPublishedEvents, getAllPublishedEvents, getPublishedEventBySlug } from "../services/eventService.js";
+import { renderSingleEvent, renderEventFeed } from "../lib/ical.mjs";
 import { enrichHostsWithAvatars } from "../lib/avatarHelpers.js";
 import { renderDiscordTimestamps } from "../lib/discordTimestamps.js";
 import { getRankMetaMap, getDonatorRankSlugs } from "../services/rankMetaService.js";
@@ -197,6 +198,54 @@ export default function eventsRoutes(app, config, features) {
           announcementWeb: await getWebAnnouncement(),
         })
       );
+    }
+  });
+
+  // ============================================================================
+  // ICS download for a single event
+  // ============================================================================
+  app.get("/events/:slug.ics", async (req, res) => {
+    if (!features.events) return res.status(404).send("Not found");
+
+    try {
+      const event = await getPublishedEventBySlug(req.params.slug, [], false);
+      if (!event || event.visibility === "private") return res.status(404).send("Not found");
+
+      const siteUrl = config.siteConfiguration?.siteUrl || process.env.siteAddress || "";
+      const siteName = config.siteConfiguration?.siteName || "Events";
+      const ics = renderSingleEvent(event, siteUrl, siteName);
+
+      res
+        .header("content-type", "text/calendar; charset=utf-8")
+        .header("content-disposition", `attachment; filename="${event.slug}.ics"`)
+        .send(ics);
+    } catch (err) {
+      console.error("[Events] ICS download error:", err);
+      res.status(500).send("Internal server error");
+    }
+  });
+
+  // ============================================================================
+  // Subscribable iCal feed of all upcoming public events
+  // ============================================================================
+  app.get("/events/feed.ics", async (req, res) => {
+    if (!features.events) return res.status(404).send("Not found");
+
+    try {
+      const events = await getUpcomingPublishedEvents(100, [], false);
+      const publicEvents = events.filter((e) => e.visibility !== "private");
+
+      const siteUrl = config.siteConfiguration?.siteUrl || process.env.siteAddress || "";
+      const siteName = config.siteConfiguration?.siteName || "Events";
+      const ics = renderEventFeed(publicEvents, siteUrl, siteName);
+
+      res
+        .header("content-type", "text/calendar; charset=utf-8")
+        .header("cache-control", "public, max-age=3600")
+        .send(ics);
+    } catch (err) {
+      console.error("[Events] ICS feed error:", err);
+      res.status(500).send("Internal server error");
     }
   });
 }

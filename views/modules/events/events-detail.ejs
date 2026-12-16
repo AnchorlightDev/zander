@@ -260,9 +260,12 @@
                         <% } %>
                     </div>
                     <% } else { %>
-                    <div class="d-grid">
+                    <div class="d-grid gap-2">
                         <a href="<%= gcalUrl %>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-danger btn-sm">
                             <i class="fab fa-google me-2"></i>Add to Google Calendar
+                        </a>
+                        <a href="/events/<%= event.slug %>.ics" class="btn btn-outline-secondary btn-sm">
+                            <i class="fas fa-calendar-plus me-2"></i>Download .ics
                         </a>
                     </div>
                     <% } %>
