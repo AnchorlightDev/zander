@@ -47,47 +47,54 @@
           <div class="mb-3">
             <label for="shipName" class="form-label">Full name</label>
             <input type="text" class="form-control" id="shipName" name="shipName"
-                   value="<%= prefill.name || '' %>" required maxlength="120">
+                   value="<%= prefill.name || '' %>" required maxlength="120"
+                   autocomplete="name">
           </div>
 
           <div class="mb-3">
             <label for="shipEmail" class="form-label">Email</label>
             <input type="email" class="form-control" id="shipEmail" name="shipEmail"
-                   value="<%= prefill.email || '' %>" required maxlength="190">
+                   value="<%= prefill.email || '' %>" required maxlength="190"
+                   autocomplete="email">
             <div class="form-text">For your order confirmation and shipping updates.</div>
           </div>
 
           <div class="mb-3">
             <label for="shipAddress1" class="form-label">Address line 1</label>
-            <input type="text" class="form-control" id="shipAddress1" name="shipAddress1" required maxlength="190">
+            <input type="text" class="form-control" id="shipAddress1" name="shipAddress1" required maxlength="190"
+                   autocomplete="address-line1">
           </div>
 
           <div class="mb-3">
             <label for="shipAddress2" class="form-label">Address line 2 <span class="text-muted">(optional)</span></label>
-            <input type="text" class="form-control" id="shipAddress2" name="shipAddress2" maxlength="190">
+            <input type="text" class="form-control" id="shipAddress2" name="shipAddress2" maxlength="190"
+                   autocomplete="address-line2">
           </div>
 
           <div class="row">
             <div class="col-md-6 mb-3">
               <label for="shipCity" class="form-label">City / suburb</label>
-              <input type="text" class="form-control" id="shipCity" name="shipCity" required maxlength="120">
+              <input type="text" class="form-control" id="shipCity" name="shipCity" required maxlength="120"
+                     autocomplete="address-level2">
             </div>
             <div class="col-md-6 mb-3">
               <label for="shipRegion" class="form-label">State / region</label>
-              <input type="text" class="form-control" id="shipRegion" name="shipRegion" maxlength="120">
+              <input type="text" class="form-control" id="shipRegion" name="shipRegion" maxlength="120"
+                     autocomplete="address-level1">
             </div>
           </div>
 
           <div class="row">
             <div class="col-md-6 mb-3">
               <label for="shipZip" class="form-label">Postcode / ZIP</label>
-              <input type="text" class="form-control" id="shipZip" name="shipZip" required maxlength="32">
+              <input type="text" class="form-control" id="shipZip" name="shipZip" required maxlength="32"
+                     autocomplete="postal-code">
             </div>
             <div class="col-md-6 mb-3">
               <label for="shipCountry" class="form-label">Country</label>
               <input type="text" class="form-control text-uppercase" id="shipCountry" name="shipCountry"
                      list="countryList" required maxlength="2" placeholder="AU"
-                     pattern="[A-Za-z]{2}">
+                     pattern="[A-Za-z]{2}" autocomplete="country">
               <datalist id="countryList">
                 <option value="AU">Australia</option>
                 <option value="NZ">New Zealand</option>
@@ -102,7 +109,8 @@
 
           <div class="mb-4">
             <label for="shipPhone" class="form-label">Phone <span class="text-muted">(optional)</span></label>
-            <input type="tel" class="form-control" id="shipPhone" name="shipPhone" maxlength="40">
+            <input type="tel" class="form-control" id="shipPhone" name="shipPhone" maxlength="40"
+                   autocomplete="tel">
             <div class="form-text">Some couriers need this for delivery.</div>
           </div>
 
