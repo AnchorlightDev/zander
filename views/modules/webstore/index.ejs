@@ -103,8 +103,8 @@
                   <h6 class="card-title mb-0 fw-semibold"><%= item.displayName %></h6>
                   <div class="d-flex gap-1 flex-shrink-0 ms-2">
                     <% if (item.availableUntil) { %>
-                      <span class="badge bg-warning text-dark" title="Available until <%= new Date(item.availableUntil).toLocaleDateString() %>">
-                        <i class="fa-solid fa-clock me-1"></i>Limited
+                      <span class="badge bg-warning text-dark ws-countdown" data-until="<%= new Date(item.availableUntil).toISOString() %>" title="Available until <%= new Date(item.availableUntil).toLocaleDateString() %>">
+                        <i class="fa-solid fa-clock me-1"></i><span class="ws-countdown-text">Limited</span>
                       </span>
                     <% } %>
                     <span class="badge <%= item.purchaseType === 'subscription' ? 'bg-primary' : 'bg-success' %>">
@@ -412,5 +412,43 @@
 })();
 </script>
 <script src="/js/userAutocomplete.js"></script>
+<script>
+(function () {
+  var badges = document.querySelectorAll(".ws-countdown");
+  if (!badges.length) return;
+
+  function pad(n) { return n < 10 ? "0" + n : String(n); }
+
+  function update() {
+    var now = Date.now();
+    badges.forEach(function (badge) {
+      var until = new Date(badge.dataset.until).getTime();
+      var diff = until - now;
+      var text = badge.querySelector(".ws-countdown-text");
+      if (!text) return;
+      if (diff <= 0) {
+        text.textContent = "Ended";
+        badge.classList.remove("bg-warning", "text-dark");
+        badge.classList.add("bg-secondary");
+        return;
+      }
+      var days = Math.floor(diff / 86400000);
+      var hrs = Math.floor((diff % 86400000) / 3600000);
+      var mins = Math.floor((diff % 3600000) / 60000);
+      var secs = Math.floor((diff % 60000) / 1000);
+      if (days > 0) {
+        text.textContent = days + "d " + hrs + "h left";
+      } else if (hrs > 0) {
+        text.textContent = hrs + "h " + pad(mins) + "m left";
+      } else {
+        text.textContent = pad(mins) + ":" + pad(secs) + " left";
+      }
+    });
+  }
+
+  update();
+  setInterval(update, 1000);
+})();
+</script>
 
 <%- include("../../modules/footer.ejs") %>
