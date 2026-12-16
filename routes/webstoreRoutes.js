@@ -331,7 +331,7 @@ export default function webstoreRoutes(app, config, features) {
       item,
       priceLabel: formatPrice(item.priceCents, item.currency),
       prefill: {
-        name: req.session.user?.username || "",
+        name: "",
         email: req.session.user?.email || "",
       },
     });
@@ -448,6 +448,8 @@ export default function webstoreRoutes(app, config, features) {
       // incomplete one → send them to the address form for this item.
       const required = [address.name, address.address1, address.city, address.zip, address.country, address.email];
       if (required.some((v) => !v)) {
+        const missing = ["name", "address1", "city", "zip", "country", "email"].filter((_, i) => !required[i]);
+        console.log(`[webstore] physical checkout: missing address fields [${missing.join(", ")}] | item=${item.slug}`);
         return res.redirect(`/webstore/ship?item=${encodeURIComponent(item.slug)}`);
       }
 

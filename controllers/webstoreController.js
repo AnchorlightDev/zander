@@ -238,8 +238,8 @@ export async function createStripeCheckoutSession({
   body.append("metadata[fulfillmentType]", item.fulfillmentType === "printify" ? "printify" : "digital");
 
   const paymentDescription = isGift
-    ? `${item.name} - purchased by ${purchaserMinecraftUsername} for ${recipientMinecraftUsername}`
-    : `${item.name} - ${recipientMinecraftUsername}`;
+    ? `${item.displayName} - purchased by ${purchaserMinecraftUsername} for ${recipientMinecraftUsername}`
+    : `${item.displayName} - ${recipientMinecraftUsername}`;
 
   if (mode === "payment") {
     body.append("payment_intent_data[description]", paymentDescription);
