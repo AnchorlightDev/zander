@@ -4099,6 +4099,98 @@ summary:focus-visible,
   outline-offset: 2px;
 }
 
+/* ── Webstore ── */
+
+.ws-category-header {
+  border-bottom: 2px solid #e9ecef;
+  padding-bottom: 0.5rem;
+}
+
+.ws-card {
+  border: 1px solid #e9ecef;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.ws-card:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  transform: translateY(-2px);
+}
+
+.ws-card-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.ws-card-media {
+  height: 160px;
+  background: #f8f9fa;
+  flex-shrink: 0;
+}
+
+.ws-card-body {
+  padding: 1rem;
+}
+
+.ws-card-price {
+  font-size: 1.1rem;
+  white-space: nowrap;
+}
+
+.ws-buy-btn {
+  white-space: nowrap;
+  padding: 0.4rem 1.2rem;
+  font-weight: 600;
+  border-radius: 0.5rem;
+}
+
+.ws-card-perks li {
+  font-size: 0.82rem;
+}
+
+@media (max-width: 767.98px) {
+  .ws-card-has-media .ws-card-layout {
+    flex-direction: row;
+  }
+
+  .ws-card-has-media .ws-card-media {
+    height: auto;
+    width: 100px;
+    min-height: 100px;
+    flex-shrink: 0;
+  }
+
+  .ws-card-body {
+    padding: 0.75rem;
+  }
+
+  .ws-card-price {
+    font-size: 1rem;
+  }
+
+  .ws-card-perks li {
+    font-size: 0.78rem;
+  }
+
+  .ws-category-header h2 {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .ws-card-has-media .ws-card-media {
+    width: 80px;
+    min-height: 80px;
+  }
+
+  .ws-card-body {
+    padding: 0.625rem;
+  }
+}
+
 /* Back-to-top stays transparent until the page is scrolled; keep it out of
    the tab order until then too. */
 .backtop:not(.reveal) {
