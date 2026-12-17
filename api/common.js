@@ -318,8 +318,7 @@ export function setBannerCookie(alertType, alertContent, res) {
 
 
 /*
-    Sets two cookies (alertType and alertContent) with specified values and an expiration time of one second.
-    These cookies are set on the root path and are returned by the function.
+    Hash an email address with MD5 for use as a Gravatar identifier.
 
     @param email The email address to hash.
 */
@@ -335,11 +334,11 @@ export async function hashEmail(email) {
 }
 
 /*
-    Sets two cookies (alertType and alertContent) with specified values and an expiration time of one second.
-    These cookies are set on the root path and are returned by the function.
+    Insert a staff audit log entry.
 
     @param userId The ID of the user that actioned the log.
     @param logType The type of log.
+    @param logFeature The feature area the log belongs to.
     @param description A short description of the log.
 */
 export async function generateLog(
@@ -364,10 +363,10 @@ export async function generateLog(
 }
 
 /*
-    Sets
+    Expand a word into a regex that matches character substitutions (leet-speak).
 
-    @param string The string of text
-    @param filter the JSON output of the filter.json file
+    @param string The string of text to expand.
+    @param filter The filter config containing character aliases.
 */
 export async function expandString(string, filter) {
   var regexString = "";
@@ -383,10 +382,9 @@ export async function expandString(string, filter) {
 }
 
 /*
-    Sets
+    Strip HTML tags except anchor elements (<a>).
 
-    @param string The string of text
-    @param filter the JSON output of the filter.json file
+    @param html The HTML string to sanitise.
 */
 export function removeHtmlTags(html) {
   return html.replace(/<(?!\/?(a)\b)[^<]*?>/gi, "");

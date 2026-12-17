@@ -10,7 +10,7 @@ zander-web is the web + Discord-bot component of the Zander project: a Fastify w
 
 ```bash
 npm run dev     # node --watch, local development (restarts on server code changes)
-npm run prod    # production start (app.js directly, larger heap, experimental JSON modules)
+npm run prod    # production start (app.js with a 512 MB heap cap)
 npm run build   # npm install + prisma migrate deploy + prisma generate — used by the deploy pipeline
 npm test        # vitest run (tests/unit + tests/integration, *.test.mjs / *.test.js)
 ```
@@ -47,7 +47,9 @@ Several *other* databases are connected via raw connection URLs (`LUCKPERMS_URL`
 
 ### Module pattern (self-contained feature slices)
 
-Larger features (Webstore, Events, Finance, Watch/creator content) each follow the same shape: a `controllers/xController.js` data-access layer, a `routes/xRoutes.js` for public pages, a `routes/dashboard/x.js` + `views/dashboard/x/*.ejs` for the admin UI, and `api/routes/x.js` for JSON endpoints. When adding to an existing module, mirror its existing file split rather than inventing a new structure.
+Larger features (Webstore, Events, Finance, Watch/creator content) each follow the same shape: a `controllers/xController.js` data-access layer, a `services/xService.js` for business logic that spans multiple controllers or orchestrates side effects (Discord messages, emails, announcements), a `routes/xRoutes.js` for public pages, a `routes/dashboard/x.js` + `views/dashboard/x/*.ejs` for the admin UI, and `api/routes/x.js` for JSON endpoints. Not every module has a service file; simpler modules put their logic directly in the controller. When adding to an existing module, mirror its existing file split rather than inventing a new structure.
+
+One-off admin scripts (data repairs, view migrations) live in `admin/`.
 
 ### Auth / permissions
 

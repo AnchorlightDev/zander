@@ -4,7 +4,7 @@
 
 **One platform for your whole Minecraft community: website, staff dashboard, Discord bot and server plugins, all on one account system and one database.**
 
-[![Version](https://img.shields.io/badge/version-2.2.0-2563eb)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.4.0-2563eb)](CHANGELOG.md)
 [![Node.js](https://img.shields.io/badge/node-%E2%89%A520-339933?logo=nodedotjs&logoColor=white)](https://anchorlight.dev/docs/products/zander/installation)
 [![Java](https://img.shields.io/badge/java-21-ea580c?logo=openjdk&logoColor=white)](https://anchorlight.dev/docs/products/zander/features/minecraft-plugins)
 [![Paper & Velocity](https://img.shields.io/badge/Paper%20%26%20Velocity-plugins-0ea5e9)](agent/)
@@ -133,7 +133,7 @@ git clone https://github.com/AnchorlightDev/zander.git
 cd zander
 cp .env.example .env      # fill in DATABASE_URL, sessionCookieSecret, Discord keys…
 npm run build             # installs, runs every migration, generates the client
-npm run dev               # http://localhost:3000
+npm run dev               # http://localhost:8080
 ```
 
 Build the Minecraft plugins:
@@ -152,7 +152,7 @@ Full documentation is at **[anchorlight.dev/docs/products/zander](https://anchor
 | Guide | |
 |---|---|
 | [Installation](https://anchorlight.dev/docs/products/zander/installation) | Prerequisites, `.env`, database and first run |
-| [Upgrading to 2.2.0](https://anchorlight.dev/docs/products/zander/upgrading) | What changed and the steps to upgrade |
+| [Upgrading](https://anchorlight.dev/docs/products/zander/upgrading) | What changed and the steps to upgrade |
 | [Configuration](https://anchorlight.dev/docs/products/zander/configuration) | Environment variables, site settings and modules |
 | [Permissions](https://anchorlight.dev/docs/products/zander/permissions) | Every `zander.*` LuckPerms node, web and in-game |
 | [API authentication](https://anchorlight.dev/docs/products/zander/api/authentication) | Per-server API keys, scopes and revocation |
