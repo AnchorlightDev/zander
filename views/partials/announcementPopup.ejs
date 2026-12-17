@@ -1,11 +1,11 @@
 <div id="announcement-popup-overlay" class="announcement-popup-overlay" hidden>
-    <div class="announcement-popup">
+    <div class="announcement-popup" role="dialog" aria-modal="true" aria-labelledby="announcement-popup-text">
         <button type="button" class="announcement-popup-close" aria-label="Close popup">×</button>
         <div class="announcement-popup-image" hidden>
             <img src="" alt="Announcement banner">
         </div>
         <div class="announcement-popup-body">
-            <p class="announcement-popup-text"></p>
+            <p class="announcement-popup-text" id="announcement-popup-text"></p>
         </div>
         <div class="announcement-popup-actions" hidden>
             <a class="btn btn-primary announcement-popup-button" href="#" target="_blank" rel="noopener noreferrer"></a>
@@ -161,9 +161,11 @@
             }
 
             overlay.hidden = false;
+            openDialog();
 
             popupClose.onclick = () => {
                 overlay.hidden = true;
+                closeDialog();
                 if (announcement.announcementId) {
                     localStorage.setItem(dismissedKey(announcement.announcementId), "true");
                 }
@@ -172,6 +174,51 @@
                 }
             };
         };
+
+        // Keyboard and screen reader behaviour of a modal dialog: focus moves
+        // in when it opens, the page behind cannot be reached with Tab,
+        // Escape closes it, and focus goes back where it was afterwards.
+        let returnFocusTo = null;
+        let inertedSiblings = [];
+
+        function openDialog() {
+            if (!returnFocusTo) returnFocusTo = document.activeElement;
+            inertedSiblings = Array.from(document.body.children).filter(
+                (el) => el !== overlay && !el.contains(overlay) && el.tagName !== "SCRIPT" && !el.inert
+            );
+            inertedSiblings.forEach((el) => { el.inert = true; });
+            popupClose.focus();
+        }
+
+        function closeDialog() {
+            inertedSiblings.forEach((el) => { el.inert = false; });
+            inertedSiblings = [];
+            // The popup usually opens before anything has focus (returnFocusTo
+            // is <body>); then start the user at the page content, not on the
+            // now-hidden Close button.
+            const target = returnFocusTo && returnFocusTo !== document.body && document.contains(returnFocusTo)
+                ? returnFocusTo
+                : document.getElementById("main-content");
+            if (target && typeof target.focus === "function") target.focus();
+            returnFocusTo = null;
+        }
+
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && !overlay.hidden) {
+                event.preventDefault();
+                popupClose.click();
+            }
+        });
+
+        // Keep Tab inside the popup (Close button and the optional link).
+        overlay.addEventListener("keydown", (event) => {
+            if (event.key !== "Tab") return;
+            const focusables = [popupClose, popupActions && !popupActions.hidden ? popupButton : null].filter(Boolean);
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        });
 
         const loadAnnouncements = async () => {
             try {

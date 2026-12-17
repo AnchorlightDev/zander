@@ -7,6 +7,7 @@ import {
   setBannerCookie,
 } from "../common.js";
 import { Colors } from "discord.js";
+import { checkReportedUsername, isSelfReport } from "../../lib/reportUsername.mjs";
 
 /** Discord rejects the whole webhook (400) when an embed field value or title exceeds these. */
 export const EMBED_FIELD_MAX_LENGTH = 1024;
@@ -108,7 +109,7 @@ export default function reportApiRoute(app, config, db, features, lang) {
 
     const reporterUser = required(req.body, "reporterUser", res);
     if (res.sent) return;
-    const reportedUser = required(req.body, "reportedUser", res);
+    const rawReportedUser = required(req.body, "reportedUser", res);
     if (res.sent) return;
     const rawReportReason = required(req.body, "reportReason", res);
     if (res.sent) return;
@@ -127,6 +128,44 @@ export default function reportApiRoute(app, config, db, features, lang) {
 
     const reportPlatform = required(req.body, "reportPlatform", res);
     if (res.sent) return;
+
+    // The web form posts through /redirect/report, which shows alertContent
+    // as a banner; in-game and Discord callers read message.
+    const reject = (message) =>
+      res.status(400).send({ success: false, message, alertType: "danger", alertContent: message });
+
+    const checked = checkReportedUsername(rawReportedUser, reportPlatform);
+    if (!checked.ok) return reject(checked.message);
+    if (isSelfReport(reporterUser, checked.username)) {
+      return reject("You cannot report yourself.");
+    }
+
+    let reportedUser = checked.username;
+    if (checked.needsLookup) {
+      // The player must have joined the network. Store the name as the network
+      // knows it, so reports on "steve" and "Steve" line up in the dashboard.
+      try {
+        const rows = await new Promise((resolve, reject) => {
+          db.query(
+            `SELECT username FROM users
+              WHERE LOWER(username) = LOWER(?)
+              ORDER BY COALESCE(is_placeholder, 0) ASC, userId ASC LIMIT 1`,
+            [reportedUser],
+            (error, results) => (error ? reject(error) : resolve(results))
+          );
+        });
+        if (!rows?.length) {
+          return reject(`No player named ${reportedUser} has joined the network. Check the spelling and try again.`);
+        }
+        reportedUser = rows[0].username;
+      } catch (error) {
+        console.error("[api/report#create] Reported user lookup failed", error);
+        return res.status(500).send({
+          success: false,
+          message: "Report has failed, please try again later.",
+        });
+      }
+    }
 
     try {
       await new Promise((resolve, reject) => {

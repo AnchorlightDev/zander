@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.events;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
 import com.velocitypowered.api.proxy.Player;
@@ -15,7 +16,9 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
 import dev.anchorlight.zander.velocity.model.Filter;
-import dev.anchorlight.zander.velocity.model.discord.DiscordChat;
+import dev.anchorlight.zander.velocity.util.ChatLogClient;
+import dev.anchorlight.zander.velocity.util.ChatFilterClient;
+import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
 
 import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.model.user.User;
@@ -24,27 +27,66 @@ import net.luckperms.api.platform.PlayerAdapter;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 public class UserChatEvent {
 
     private final MiniMessage miniMessage = MiniMessage.miniMessage();
 
-    // NOTE: PlayerChatEvent.setResult is deprecated — on 1.19.1+ a denied
+    /**
+     * Priority for our chat listener. Must stay strictly above
+     * {@link Short#MIN_VALUE}, because SignedVelocity registers its proxy
+     * chat listener at {@code Short.MIN_VALUE}; sharing that value leaves the
+     * order between the two undefined.
+     */
+    private static final short CHAT_PRIORITY = -32000;
+
+    /** Only a 2xx response carries a filter verdict; see {@link ChatFilterClient}. */
+    static boolean isFilterVerdict(int status) {
+        return ChatFilterClient.isFilterVerdict(status);
+    }
+
+    /**
+     * Whether a public chat line from {@code sender} goes to {@code target}.
+     * The sender always sees their own line, even if they somehow ignore themselves.
+     */
+    static boolean shouldDeliver(PrivateMessageService messageService, UUID sender, UUID target) {
+        if (sender.equals(target) || messageService == null) {
+            return true;
+        }
+        return !messageService.isIgnoring(target, sender);
+    }
+
+    // NOTE: PlayerChatEvent.setResult is deprecated: on 1.19.1+ a denied
     // result kicks the player instead of dropping the message, unless
     // SignedVelocity is present. This plugin declares SignedVelocity as a
     // dependency for exactly that reason, so the denials below are
     // deliberate. If SignedVelocity is ever removed from the proxy, every
     // filtered message becomes a kick.
     @SuppressWarnings("deprecation")
-    // Lowest priority: mute/moderation plugins at default priority must get to
-    // deny the message before we broadcast it ourselves.
-    @Subscribe(priority = Short.MIN_VALUE)
+    // Run late so mute/moderation plugins at default priority can deny the
+    // message before we broadcast it ourselves, but strictly before
+    // SignedVelocity (which listens at Short.MIN_VALUE) so it sees our denial
+    // and cancels the signed message on the backend. Sharing Short.MIN_VALUE
+    // with SignedVelocity leaves the order between us undefined; when it runs
+    // first it forwards the signed message before we deny, so signed-chat
+    // players see their message twice.
+    @Subscribe(priority = CHAT_PRIORITY)
     public void onPlayerChat(PlayerChatEvent event) {
         // Another listener (FreezeChatListener, a mute plugin) already blocked
         // this message; broadcasting it ourselves would bypass that.
         if (!event.getResult().isAllowed()) return;
 
         Player player = event.getPlayer();
+
+        // No backend connection (mid server switch, or just kicked from one):
+        // leave the message alone. Denying it here makes SignedVelocity try to
+        // send a cancel to a backend that is not there; it throws "Not
+        // connected to server!", the deny is never cleared, and Velocity kicks
+        // the player with "illegal protocol state". Velocity drops a chat
+        // message with no server to forward to anyway.
+        if (player.getCurrentServer().isEmpty()) return;
         String rawMessage = event.getMessage();
         Component originalMessage = Component.text(rawMessage);
         String BaseAPIURL = ZanderVelocityMain.getConfig().getString(Route.from("BaseAPIURL"));
@@ -56,37 +98,23 @@ public class UserChatEvent {
         // Pass numeric-only messages through without processing (e.g. QuickShop quantity input)
         if (rawMessage.matches("^[0-9]+$")) return;
 
-        // Check chat for blocked content
-        try {
-            Filter phrase = Filter.builder()
-                    .content(rawMessage)
-                    .build();
-
-            Request phraseReq = Request.builder()
-                    .setURL(BaseAPIURL + "/filter")
-                    .setMethod(Request.Method.POST)
-                    .addHeader("x-access-token", APIKey)
-                    .setRequestBody(phrase.toString())
-                    .build();
-
-            Response phraseRes = phraseReq.execute();
-            String phraseJson = phraseRes.getBody();
-
-            Boolean success = JsonPath.parse(phraseJson).read("$.success");
-            String phraseCaughtMessage = JsonPath.read(phraseJson, "$.message");
-
-            if (!success) {
-                Component builder = Component.text(phraseCaughtMessage).color(NamedTextColor.RED);
-                player.sendMessage(builder);
+        // Check chat for blocked content (shared with /msg and /r).
+        ChatFilterClient.Verdict verdict = ChatFilterClient.check(player.getUsername(), rawMessage);
+        switch (verdict.outcome()) {
+            case BLOCKED -> {
+                player.sendMessage(Component.text(verdict.message()).color(NamedTextColor.RED));
                 event.setResult(PlayerChatEvent.ChatResult.denied());
                 return;
             }
-        } catch (Exception e) {
-            Component builder = Component.text("The chat filter could not be reached at this time, there maybe an issue with the API.").color(NamedTextColor.YELLOW);
-            player.sendMessage(builder);
-            event.setResult(PlayerChatEvent.ChatResult.denied());
-            ZanderVelocityMain.getLogger().error("Chat filter error for player {}", player.getUsername(), e);
-            return;
+            case UNREACHABLE -> {
+                player.sendMessage(Component.text(ChatFilterClient.UNREACHABLE_MESSAGE).color(NamedTextColor.YELLOW));
+                event.setResult(PlayerChatEvent.ChatResult.denied());
+                ZanderVelocityMain.getLogger().error("Chat filter error for player {}", player.getUsername(), verdict.error());
+                return;
+            }
+            case ALLOWED -> {
+                // fall through to delivery
+            }
         }
 
         // The filter approved the message: deliver it in-game first, then
@@ -96,30 +124,23 @@ public class UserChatEvent {
                 .map(serverConnection -> serverConnection.getServer().getServerInfo().getName())
                 .orElse("unknown");
         Component formattedMessage = formatChatMessage(player, originalMessage);
+        // Honour /ignore: the same lookup /msg and /r use (target ignoring sender).
+        PrivateMessageService messageService = ZanderVelocityMain.getPrivateMessageService();
         player.getCurrentServer()
                 .map(serverConnection -> serverConnection.getServer())
                 .ifPresentOrElse(
-                        server -> server.getPlayersConnected().forEach(target -> target.sendMessage(formattedMessage)),
+                        server -> server.getPlayersConnected().forEach(target -> {
+                            if (shouldDeliver(messageService, player.getUniqueId(), target.getUniqueId())) {
+                                target.sendMessage(formattedMessage);
+                            }
+                        }),
                         () -> player.sendMessage(formattedMessage)
                 );
         event.setResult(PlayerChatEvent.ChatResult.denied());
 
         ZanderVelocityMain.getProxy().getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> {
             try {
-                DiscordChat chat = DiscordChat.builder()
-                        .username(player.getUsername())
-                        .server(serverName)
-                        .content(rawMessage)
-                        .build();
-
-                Request discordChatReq = Request.builder()
-                        .setURL(BaseAPIURL + "/discord/chat")
-                        .setMethod(Request.Method.POST)
-                        .addHeader("x-access-token", String.valueOf(APIKey))
-                        .setRequestBody(chat.toString())
-                        .build();
-
-                discordChatReq.execute();
+                ChatLogClient.chat(player.getUsername(), serverName, rawMessage);
             } catch (Exception e) {
                 ZanderVelocityMain.getLogger().warn("Discord chat relay failed for player {}: {}", player.getUsername(), e.getMessage());
             }

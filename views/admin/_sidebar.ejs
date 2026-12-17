@@ -41,7 +41,7 @@
 
 <!-- ── Admin Sidebar ────────────────────────────────────────────────────── -->
 <div id="adminmenuback" role="navigation" aria-label="Admin menu">
-  <ul id="adminmenu" role="menubar">
+  <ul id="adminmenu">
 
     <% for (const _group of _orderedMenuGroups) { %>
 
@@ -53,10 +53,8 @@
       <% } %>
 
       <% for (const _page of _group.items) { %>
-        <li class="wp-menu-item <%= _isActive(_page.path) ? 'current' : '' %>"
-            role="none">
+        <li class="wp-menu-item <%= _isActive(_page.path) ? 'current' : '' %>">
           <a href="<%= _page.path %>"
-             role="menuitem"
              aria-current="<%= _isActive(_page.path) ? 'page' : 'false' %>"
              title="<%= _page.title %>">
             <span class="wp-menu-icon" aria-hidden="true"><i class="<%= _page.icon %>"></i></span>
@@ -105,28 +103,48 @@
       return window.innerWidth < 992;
     }
 
+    var content = document.getElementById('wpcontent');
+
+    // On mobile the closed sidebar is only slid off screen, so its links
+    // stayed in the Tab order. Make it inert while closed, and make the page
+    // behind it inert while it is open, so focus stays where the eye is.
+    function syncInert() {
+      var open = sidebar.classList.contains('mobile-open');
+      var hideSidebar = isMobile() && !open;
+      sidebar.inert = hideSidebar;
+      if (hideSidebar) sidebar.setAttribute('aria-hidden', 'true'); else sidebar.removeAttribute('aria-hidden');
+      if (content) content.inert = isMobile() && open;
+    }
+
     function openSidebar() {
       sidebar.classList.add('mobile-open');
       overlay.classList.add('visible');
       toggle.setAttribute('aria-expanded', 'true');
       lockScroll();
+      syncInert();
+      var current = sidebar.querySelector('a[aria-current="page"]') || sidebar.querySelector('a[href]');
+      if (current) current.focus();
     }
 
-    function closeSidebar() {
+    function closeSidebar(returnFocus) {
       sidebar.classList.remove('mobile-open');
       overlay.classList.remove('visible');
       toggle.setAttribute('aria-expanded', 'false');
       unlockScroll();
+      syncInert();
+      if (returnFocus) toggle.focus();
     }
+
+    syncInert();
 
     // Toggle on hamburger click
     toggle.addEventListener('click', function (e) {
       e.preventDefault();
-      sidebar.classList.contains('mobile-open') ? closeSidebar() : openSidebar();
+      sidebar.classList.contains('mobile-open') ? closeSidebar(true) : openSidebar();
     });
 
     // Close when tapping the overlay backdrop
-    overlay.addEventListener('click', closeSidebar);
+    overlay.addEventListener('click', function () { closeSidebar(true); });
 
     // On mobile: close the sidebar when a nav link is tapped so scroll is
     // unlocked before the new page loads (prevents stuck body-overflow:hidden)
@@ -141,8 +159,7 @@
     // Close on ESC key
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && sidebar.classList.contains('mobile-open')) {
-        closeSidebar();
-        toggle.focus();
+        closeSidebar(true);
       }
     });
 
@@ -151,6 +168,10 @@
       if (!isMobile() && sidebar.classList.contains('mobile-open')) {
         closeSidebar();
       }
+      syncInert();
     });
   }());
 </script>
+
+<%# Skip-link target: page content starts right after the shared chrome. %>
+<div id="main-content" class="skip-target" tabindex="-1"></div>

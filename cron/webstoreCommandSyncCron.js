@@ -152,8 +152,12 @@ async function syncPurchaseStatuses() {
 // ---------------------------------------------------------------------------
 
 const task = cron.schedule("*/5 * * * *", async () => {
-  await syncCommandRuns();
-  await syncPurchaseStatuses();
+  try {
+    await syncCommandRuns();
+    await syncPurchaseStatuses();
+  } catch (error) {
+    console.error("[webstore-cron] Top-level cron error:", error);
+  }
 });
 
 task.start();

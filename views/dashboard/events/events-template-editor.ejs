@@ -320,12 +320,12 @@
                             <% const defaultHosts = tmpl.defaultHosts || []; %>
                             <% defaultHosts.forEach((h, i) => { %>
                             <div class="host-row border rounded p-3 mb-2 position-relative">
-                                <button type="button" class="btn btn-xs btn-danger position-absolute top-0 end-0 m-2 remove-host">×</button>
+                                <button type="button" class="btn btn-xs btn-danger position-absolute top-0 end-0 m-2 remove-host" aria-label="Remove host">×</button>
                                 <div class="row g-2">
                                     <div class="col-md-5">
                                         <label class="form-label small">Player <span class="text-muted">(linked accounts only)</span></label>
                                         <div class="position-relative">
-                                            <input type="text" class="form-control form-control-sm host-userSearch" placeholder="Search by username…" autocomplete="off" value="<%= h.displayName || '' %>">
+                                            <input type="text" class="form-control form-control-sm host-userSearch" aria-label="Host player (search by username)" placeholder="Search by username…" autocomplete="off" value="<%= h.displayName || '' %>">
                                             <div class="host-suggestions list-group position-absolute w-100" style="z-index:1000;top:100%;left:0;display:none;"></div>
                                         </div>
                                         <input type="hidden" class="host-userId" value="<%= h.userId || '' %>">
@@ -334,7 +334,7 @@
                                     </div>
                                     <div class="col-md-3">
                                         <label class="form-label small">Role</label>
-                                        <select class="form-select form-select-sm host-role">
+                                        <select class="form-select form-select-sm host-role" aria-label="Host role">
                                             <option value="host" <%= h.role === 'host' ? 'selected' : '' %>>Host</option>
                                             <option value="co_host" <%= h.role === 'co_host' ? 'selected' : '' %>>Co-Host</option>
                                             <option value="coordinator" <%= h.role === 'coordinator' ? 'selected' : '' %>>Coordinator</option>
@@ -601,6 +601,7 @@
 
 <style>.btn-xs { padding: 0.15rem 0.5rem; font-size: 0.75rem; }</style>
 
+<script src="/js/userAutocomplete.js"></script>
 <script>
 // ============================================================
 // Timezone-aware time helpers for default start/end time
@@ -738,18 +739,20 @@ function initTemplateHostSearch(row) {
     document.addEventListener('click', (e) => {
         if (!row.contains(e.target)) clearSuggestions();
     });
+
+    window.ZanderA11y?.enhanceAutocomplete(searchInput, suggestionsEl, { close: clearSuggestions });
 }
 
 function addTemplateHost(host = {}) {
     const row = document.createElement('div');
     row.className = 'host-row border rounded p-3 mb-2 position-relative';
     row.innerHTML = `
-        <button type="button" class="btn btn-xs btn-danger position-absolute top-0 end-0 m-2 remove-host">×</button>
+        <button type="button" class="btn btn-xs btn-danger position-absolute top-0 end-0 m-2 remove-host" aria-label="Remove host">×</button>
         <div class="row g-2">
             <div class="col-md-5">
                 <label class="form-label small">Player <span class="text-muted">(linked accounts only)</span></label>
                 <div class="position-relative">
-                    <input type="text" class="form-control form-control-sm host-userSearch" placeholder="Search by username…" autocomplete="off" value="${host.displayName||''}">
+                    <input type="text" class="form-control form-control-sm host-userSearch" aria-label="Host player (search by username)" placeholder="Search by username…" autocomplete="off" value="${host.displayName||''}">
                     <div class="host-suggestions list-group position-absolute w-100" style="z-index:1000;top:100%;left:0;display:none;"></div>
                 </div>
                 <input type="hidden" class="host-userId" value="${host.userId||''}">
@@ -757,7 +760,7 @@ function addTemplateHost(host = {}) {
                 <input type="hidden" class="host-displayName" value="${host.displayName||''}">
             </div>
             <div class="col-md-3"><label class="form-label small">Role</label>
-                <select class="form-select form-select-sm host-role">
+                <select class="form-select form-select-sm host-role" aria-label="Host role">
                     <option value="host" ${host.role==='host'?'selected':''}>Host</option>
                     <option value="co_host" ${host.role==='co_host'?'selected':''}>Co-Host</option>
                     <option value="coordinator" ${host.role==='coordinator'?'selected':''}>Coordinator</option>

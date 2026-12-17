@@ -215,7 +215,12 @@ export class ReportCommand extends Command {
     if (!apiData?.success) {
       return interaction.editReply({
         embeds: [
-          errorEmbed("Failed to Submit Report", "There was an error submitting your report. Please try again later."),
+          errorEmbed(
+            "Failed to Submit Report",
+            // A validation reason (for example, reporting yourself) is worth
+            // showing; anything else gets the generic retry message.
+            apiData?.message || "There was an error submitting your report. Please try again later."
+          ),
         ],
       });
     }

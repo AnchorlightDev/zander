@@ -11,35 +11,60 @@
       2. Dismissal, per visitor. Kept in localStorage against the announcement's
          id AND its updatedDate, so editing a banner brings it back for everyone
          who had dismissed the previous wording. That is deliberate: changed
-         content deserves to be read again.
+         content deserves to be read again. A banner saved as not dismissible
+         has no close button and ignores any earlier dismissal.
+
+    Its look (theme, icon, heading, button text, custom colours) comes from
+    announcementData.banner, which getWebAnnouncement() resolves from the
+    bannerStyle column (lib/announcementBannerStyle.mjs). Without it, the
+    default info banner renders. Styles live in /css/announcementBanner.css.
 
     The dismiss button sits outside the link. It used to be one <a> wrapping the
-    whole banner, and a <button> inside an <a> is invalid and unclickable.
+    whole banner, and a <button> inside an <a> is invalid and unclickable. The
+    link's ::after stretches over the message, so the whole text is still a
+    click target.
 %>
 <% if (announcementData) { %>
     <%
+        const banner = announcementData.banner || {};
+        const themeClass = /^announcementWebBanner--[a-z]+$/.test(banner.themeClass || "")
+            ? banner.themeClass
+            : "announcementWebBanner--info";
+        const cssVars = /^(--ann-(bg|fg):#[0-9a-f]{6};)*$/i.test(banner.cssVars || "") ? (banner.cssVars || "") : "";
+        const dismissible = banner.dismissible !== false;
+        const linkLabel = banner.linkLabel || "Learn more";
         const announcementVersion = announcementData.updatedDate
             ? new Date(announcementData.updatedDate).getTime()
             : 0;
         const announcementKey =
             "zander.ann." + announcementData.announcementId + "." + announcementVersion;
     %>
-    <div class="announcementWebBanner" data-announcement-key="<%= announcementKey %>">
-        <div class="announcementWebBanner-body">
+    <div class="announcementWebBanner <%= themeClass %><%= announcementData.link ? ' announcementWebBanner--linked' : '' %>"
+         role="region" aria-label="Site announcement"
+         <% if (dismissible) { %>data-announcement-key="<%= announcementKey %>"<% } %>
+         <% if (cssVars) { %>style="<%= cssVars %>"<% } %>>
+        <div class="announcementWebBanner-inner">
+            <% if (banner.iconClass) { %>
+                <span class="announcementWebBanner-icon" aria-hidden="true"><i class="<%= banner.iconClass %>"></i></span>
+            <% } %>
+            <div class="announcementWebBanner-body">
+                <% if (banner.title) { %>
+                    <strong class="announcementWebBanner-title"><%= banner.title %></strong>
+                <% } %>
+                <span class="announcementWebBanner-text"><%= announcementData.body %></span>
+            </div>
             <% if (announcementData.link) { %>
-                <a href="<%= announcementData.link %>">
-                    <small><%= announcementData.body %></small><br>
-                    <small>Click me for more information.</small>
-                </a>
-            <% } else { %>
-                <small><%= announcementData.body %></small>
+                <a class="announcementWebBanner-cta" href="<%= announcementData.link %>"><%= linkLabel %><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
             <% } %>
         </div>
 
+        <% if (dismissible) { %>
         <button type="button" class="announcementWebBanner-dismiss"
-                aria-label="Dismiss this announcement" title="Dismiss">&times;</button>
+                aria-label="Dismiss this announcement" title="Dismiss"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        <% } %>
     </div>
 
+    <% if (dismissible) { %>
     <script>
     (function () {
         var banner = document.querySelector(".announcementWebBanner[data-announcement-key]");
@@ -69,7 +94,8 @@
         if (!button) return;
 
         button.addEventListener("click", function () {
-            banner.style.display = "none";
+            banner.classList.add("is-closing");
+            setTimeout(function () { banner.style.display = "none"; }, 180);
             try {
                 window.localStorage.setItem(key, "1");
             } catch (e) {
@@ -79,4 +105,5 @@
         });
     })();
     </script>
+    <% } %>
 <% } %>

@@ -59,8 +59,18 @@ describe("messageUpdate listener", () => {
       author: { bot: false, username: "testuser" },
       channel: { name: "general" },
       content: "new content",
+      // A real edit carries a new edit timestamp; link previews do not.
+      editedTimestamp: 1_700_000_000_000,
       url: "https://discord.com/channels/1/2/3",
     };
+  });
+
+  it("ignores a link preview resolving (same text, no edit timestamp)", async () => {
+    mockOldMessage.content = "look https://example.com";
+    mockNewMessage.content = "look https://example.com";
+    mockNewMessage.editedTimestamp = null;
+    await listener.run(mockOldMessage, mockNewMessage);
+    expect(mockSendWebhook).not.toHaveBeenCalled();
   });
 
   it("ignores messages from bots", async () => {

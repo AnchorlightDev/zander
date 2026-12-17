@@ -144,8 +144,9 @@
 }
 </style>
 
+<script src="/js/userAutocomplete.js"></script>
 <script>
-const badgeId = <%= badge.badgeId %>;
+const badgeId =<%= badge.badgeId %>;
 
 // ---------------------------------------------------------------------------
 // Generic autocomplete initialiser — reused for both assign and remove panels
@@ -209,6 +210,8 @@ function initUserAutocomplete({ searchInputId, suggestionsId, userIdHiddenId, us
   document.addEventListener('click', e => {
     if (!searchEl.contains(e.target) && !suggestEl.contains(e.target)) clearSuggestions();
   });
+
+  window.ZanderA11y?.enhanceAutocomplete(searchEl, suggestEl, { close: clearSuggestions });
 }
 
 // ---------------------------------------------------------------------------

@@ -118,7 +118,7 @@ export default async function webApiRoute(app, config, db, features, lang) {
 
       const results = await new Promise((resolve, reject) => {
         db.query(
-          `SELECT l.logId, l.creatorId, u.username AS actionedUsername, l.logFeature, l.logType, l.description, l.actionedDateTime FROM logs l LEFT JOIN users u ON l.creatorId = u.userId ${whereClause} ORDER BY l.actionedDateTime DESC;`,
+          `SELECT l.logId, l.creatorId, u.username AS actionedUsername, l.logFeature, l.logType, l.description, l.actionedDateTime FROM logs l LEFT JOIN users u ON l.creatorId = u.userId ${whereClause} ORDER BY l.actionedDateTime DESC LIMIT 1000;`,
           params,
           (error, results) => {
             if (error) return reject(error);

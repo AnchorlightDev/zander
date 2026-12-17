@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.commands;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.proxy.Player;
@@ -44,6 +45,7 @@ public class link implements SimpleCommand {
                         .addHeader("x-access-token", apiKey)
                         .addHeader("Content-Type", "application/json")
                         .setRequestBody(body)
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
                 Response res = req.execute();
@@ -53,7 +55,7 @@ public class link implements SimpleCommand {
 
                 if (success) {
                     player.sendMessage(Component.text(message).color(NamedTextColor.GREEN));
-                    player.sendMessage(Component.text("Enter this code on the website to finish linking. It expires in 5 minutes — run /link again for a new one.")
+                    player.sendMessage(Component.text("Enter this code on the website to finish linking. It expires in 5 minutes; run /link again for a new one.")
                             .color(NamedTextColor.YELLOW));
                 } else {
                     // e.g. already linked, or not yet in the player base.

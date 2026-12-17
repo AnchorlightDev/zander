@@ -7,6 +7,8 @@
  * SQL predicates that must stay in sync with the logic here.
  */
 
+import { hasPermission as checkNode } from "../lib/discord/permissions.mjs";
+
 export const ACCOUNT_STATE = {
   REGISTERED: "REGISTERED",
   REGISTRATION_INCOMPLETE: "REGISTRATION_INCOMPLETE",
@@ -120,20 +122,7 @@ export function webLoginBlockReason(user) {
  * @returns {boolean}
  */
 export function hasPermissionSilent(node, permissions) {
-  if (!Array.isArray(permissions) || permissions.length === 0) return false;
-
-  const target = String(node).trim().toLowerCase();
-  return permissions.some((p) => {
-    if (!p) return false;
-    const candidate = String(p).trim().toLowerCase();
-    if (candidate === "*") return true;
-    if (candidate === target) return true;
-    if (candidate.endsWith(".*")) {
-      const base = candidate.slice(0, -2);
-      return target === base || target.startsWith(base + ".");
-    }
-    return false;
-  });
+  return checkNode(permissions, node);
 }
 
 /**

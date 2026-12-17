@@ -31,7 +31,6 @@ export class PlayCommand extends Command {
 
       interaction.reply({
         embeds: [noServersEmbed],
-        empheral: false,
       });
     } else {
       const embed = new EmbedBuilder()
@@ -50,7 +49,6 @@ export class PlayCommand extends Command {
 
       interaction.reply({
         embeds: [embed],
-        empheral: false,
       });
     }
   }

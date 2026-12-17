@@ -93,9 +93,16 @@ async function liftInDiscord(punishment) {
   return true;
 }
 
+// Each expiry makes several Discord calls, so a slow run can outlast the
+// one-minute interval; without this guard the next tick would lift the same
+// rows again.
+let running = false;
+
 // Run every minute to check for expired punishments
 const punishmentExpiryTask = cron.schedule("*/1 * * * *", async () => {
   if (!client?.isReady?.()) return;
+  if (running) return;
+  running = true;
 
   try {
     const expired = await getExpiredActivePunishments();
@@ -113,6 +120,8 @@ const punishmentExpiryTask = cron.schedule("*/1 * * * *", async () => {
     }
   } catch (error) {
     console.error("punishmentExpiryCron: query failed", error);
+  } finally {
+    running = false;
   }
 });
 

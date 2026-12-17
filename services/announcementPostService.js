@@ -15,6 +15,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma, withDeadlockRetry } from "../controllers/databaseController.js";
 import { isAllowedUrl } from "../lib/navigation/menus.mjs";
+import { normaliseBannerStyle, validateBannerStyle } from "../lib/announcementBannerStyle.mjs";
 import {
   invalidateWebAnnouncementCache,
   normaliseGroup,
@@ -68,6 +69,10 @@ export function validatePlatform(platform, row = {}) {
     if (text.split(/\r\n|\r|\n/).length > 2) {
       errors.push(`${label}: a server-list MOTD is two lines at most.`);
     }
+  }
+
+  if (platform === "web" && row.bannerStyle) {
+    errors.push(...validateBannerStyle(row.bannerStyle));
   }
 
   if (platform === "popup") {
@@ -153,6 +158,7 @@ function resolveRow(shared, platform) {
     countdownTo: platform.countdownTo ?? null,
     countdownFinishedText: platform.countdownFinishedText ?? null,
     targetServers: platform.targetServers ?? null,
+    bannerStyle: platform.bannerStyle ?? null,
     startDate: pick("startDate") ?? null,
     endDate: pick("endDate") ?? null,
   };
@@ -179,6 +185,7 @@ function buildRow(resolved, now) {
     countdownFinishedText: null,
     // Json? columns take Prisma.DbNull, not a bare null, to store SQL NULL.
     targetServers: Prisma.DbNull,
+    bannerStyle: Prisma.DbNull,
     startDate: normaliseDate(resolved.startDate),
     endDate: normaliseDate(resolved.endDate),
     updatedDate: now,
@@ -190,6 +197,10 @@ function buildRow(resolved, now) {
 
   if (platform === "tip") {
     data.targetServers = normaliseTargetServers(resolved.targetServers) ?? Prisma.DbNull;
+  }
+
+  if (platform === "web") {
+    data.bannerStyle = normaliseBannerStyle(resolved.bannerStyle) ?? Prisma.DbNull;
   }
 
   if (platform === "popup") {

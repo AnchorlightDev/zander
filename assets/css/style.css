@@ -2314,39 +2314,7 @@ a:focus {
   min-height: 450px;
 }
 
-/* Announcement Web Banner */
-.announcementWebBanner {
-  color: black;
-  background-color: #92b4f2;
-  text-align: center;
-  padding: 15px;
-  /* The dismiss button sits at the end without pushing the text off centre:
-     the body flexes to fill and stays centred within itself. */
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.announcementWebBanner-body {
-  flex: 1 1 auto;
-}
-
-.announcementWebBanner-dismiss {
-  flex: 0 0 auto;
-  background: none;
-  border: 0;
-  color: inherit;
-  opacity: 0.6;
-  font-size: 22px;
-  line-height: 1;
-  padding: 0 6px;
-  cursor: pointer;
-}
-
-.announcementWebBanner-dismiss:hover,
-.announcementWebBanner-dismiss:focus {
-  opacity: 1;
-}
+/* Announcement Web Banner: see announcementBanner.css */
 
 @media only screen and (max-width: 767px) {
   .dashboard-sidebar {
@@ -4050,4 +4018,200 @@ a:focus {
 .forums-discord-bridge .fa-discord {
   color: #5865f2;
   margin-right: 0.35rem;
+}
+
+
+/* ==========================================================================
+   Keyboard accessibility
+   --------------------------------------------------------------------------
+   Several rules above remove the focus outline (a:focus, .btn:focus, form
+   fields). That left keyboard users with no idea where they were. These
+   rules come last so they win, and use :focus-visible so the ring shows for
+   keyboard focus but not after a mouse click.
+   ========================================================================== */
+:focus-visible,
+a:focus-visible,
+button:focus-visible,
+.btn:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  /* Blue ring with a white halo: visible on light pages and on dark bars. */
+  outline: 3px solid #0b57d0 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px #fff !important;
+}
+
+/* Programmatic focus targets (the skip-link target, dialogs focused on
+   open) are not controls, so they get no ring. */
+.skip-target:focus,
+[tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* "Skip to main content": off screen until it receives keyboard focus. */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 100000;
+  padding: 10px 16px;
+  background: #0b57d0;
+  color: #fff !important;
+  font-weight: 600;
+  border-radius: 4px;
+  text-decoration: none;
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Dropdowns: the rules above only reveal a menu on :hover, so a menu opened
+   from the keyboard (Bootstrap adds .show on Enter/Space/tap) stayed
+   invisible and its items unfocusable. Reveal it when open or when focus is
+   inside it, the same way hover does. */
+.dropdown .dropdown-menu.show,
+.dropdown:focus-within .dropdown-menu {
+  opacity: 1;
+  visibility: visible;
+  top: 115%;
+}
+
+/* Picture-poll "Enlarge image" button: shown only on hover, so a keyboard
+   user tabbed onto an invisible button. */
+.forums-poll-pic-img-wrap:focus-within .forums-poll-pic-enlarge,
+.forums-poll-pic-enlarge:focus-visible {
+  opacity: 1;
+}
+/* The vote radio is visually hidden, so show focus on its card instead. */
+.forums-poll-pic-vote-card:has(.forums-poll-pic-vote-input:focus-visible) {
+  outline: 3px solid #0b57d0;
+  outline-offset: 2px;
+}
+
+/* ── Webstore ── */
+
+.ws-category-tabs {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ws-category-tabs::-webkit-scrollbar {
+  display: none;
+}
+.ws-category-tabs .nav-link {
+  white-space: nowrap;
+}
+
+.ws-category-section + .ws-category-section {
+  margin-top: 2.5rem;
+}
+
+.ws-category-header {
+  border-bottom: 2px solid #e9ecef;
+  padding-bottom: 0.5rem;
+}
+
+.ws-card {
+  border: 1px solid #e9ecef;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.ws-card:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  transform: translateY(-2px);
+}
+
+.ws-card-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.ws-card-media {
+  height: 160px;
+  background: #f8f9fa;
+  flex-shrink: 0;
+}
+
+.ws-card-body {
+  padding: 1rem;
+}
+
+.ws-card-price {
+  font-size: 1.1rem;
+  white-space: nowrap;
+}
+
+.ws-buy-btn {
+  white-space: nowrap;
+  padding: 0.4rem 1.2rem;
+  font-weight: 600;
+  border-radius: 0.5rem;
+}
+
+.ws-card-perks li {
+  font-size: 0.82rem;
+}
+
+@media (max-width: 767.98px) {
+  .ws-card-has-media:not(.ws-card-rank) .ws-card-layout {
+    flex-direction: row;
+  }
+
+  .ws-card-has-media:not(.ws-card-rank) .ws-card-media {
+    height: auto;
+    width: 100px;
+    min-height: 100px;
+    flex-shrink: 0;
+  }
+
+  .ws-card-rank .ws-card-media {
+    height: 120px;
+  }
+
+  .ws-card-body {
+    padding: 0.75rem;
+  }
+
+  .ws-card-price {
+    font-size: 1rem;
+  }
+
+  .ws-card-perks li {
+    font-size: 0.78rem;
+  }
+
+  .ws-category-header h2 {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .ws-card-has-media:not(.ws-card-rank) .ws-card-media {
+    width: 80px;
+    min-height: 80px;
+  }
+
+  .ws-card-body {
+    padding: 0.625rem;
+  }
+}
+
+/* Back-to-top stays transparent until the page is scrolled; keep it out of
+   the tab order until then too. */
+.backtop:not(.reveal) {
+  visibility: hidden;
 }

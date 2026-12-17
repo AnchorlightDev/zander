@@ -47,47 +47,55 @@
           <div class="mb-3">
             <label for="shipName" class="form-label">Full name</label>
             <input type="text" class="form-control" id="shipName" name="shipName"
-                   value="<%= prefill.name || '' %>" required maxlength="120">
+                   value="<%= prefill.name || '' %>" required maxlength="120"
+                   autocomplete="name">
           </div>
 
           <div class="mb-3">
             <label for="shipEmail" class="form-label">Email</label>
             <input type="email" class="form-control" id="shipEmail" name="shipEmail"
-                   value="<%= prefill.email || '' %>" required maxlength="190">
+                   value="<%= prefill.email || '' %>" required maxlength="190"
+                   autocomplete="email">
             <div class="form-text">For your order confirmation and shipping updates.</div>
           </div>
 
-          <div class="mb-3">
+          <div class="mb-3 position-relative">
             <label for="shipAddress1" class="form-label">Address line 1</label>
-            <input type="text" class="form-control" id="shipAddress1" name="shipAddress1" required maxlength="190">
+            <input type="text" class="form-control" id="shipAddress1" name="shipAddress1" required maxlength="190"
+                   autocomplete="off" placeholder="Start typing your address...">
+            <div id="addressSuggestions" class="list-group position-absolute w-100 shadow" style="z-index:1050; max-height:220px; overflow-y:auto; display:none;"></div>
           </div>
 
           <div class="mb-3">
             <label for="shipAddress2" class="form-label">Address line 2 <span class="text-muted">(optional)</span></label>
-            <input type="text" class="form-control" id="shipAddress2" name="shipAddress2" maxlength="190">
+            <input type="text" class="form-control" id="shipAddress2" name="shipAddress2" maxlength="190"
+                   autocomplete="address-line2">
           </div>
 
           <div class="row">
             <div class="col-md-6 mb-3">
               <label for="shipCity" class="form-label">City / suburb</label>
-              <input type="text" class="form-control" id="shipCity" name="shipCity" required maxlength="120">
+              <input type="text" class="form-control" id="shipCity" name="shipCity" required maxlength="120"
+                     autocomplete="address-level2">
             </div>
             <div class="col-md-6 mb-3">
               <label for="shipRegion" class="form-label">State / region</label>
-              <input type="text" class="form-control" id="shipRegion" name="shipRegion" maxlength="120">
+              <input type="text" class="form-control" id="shipRegion" name="shipRegion" maxlength="120"
+                     autocomplete="address-level1">
             </div>
           </div>
 
           <div class="row">
             <div class="col-md-6 mb-3">
               <label for="shipZip" class="form-label">Postcode / ZIP</label>
-              <input type="text" class="form-control" id="shipZip" name="shipZip" required maxlength="32">
+              <input type="text" class="form-control" id="shipZip" name="shipZip" required maxlength="32"
+                     autocomplete="postal-code">
             </div>
             <div class="col-md-6 mb-3">
               <label for="shipCountry" class="form-label">Country</label>
               <input type="text" class="form-control text-uppercase" id="shipCountry" name="shipCountry"
                      list="countryList" required maxlength="2" placeholder="AU"
-                     pattern="[A-Za-z]{2}">
+                     pattern="[A-Za-z]{2}" autocomplete="country">
               <datalist id="countryList">
                 <option value="AU">Australia</option>
                 <option value="NZ">New Zealand</option>
@@ -102,7 +110,8 @@
 
           <div class="mb-4">
             <label for="shipPhone" class="form-label">Phone <span class="text-muted">(optional)</span></label>
-            <input type="tel" class="form-control" id="shipPhone" name="shipPhone" maxlength="40">
+            <input type="tel" class="form-control" id="shipPhone" name="shipPhone" maxlength="40"
+                   autocomplete="tel">
             <div class="form-text">Some couriers need this for delivery.</div>
           </div>
 
@@ -117,5 +126,110 @@
 
   </div>
 </section>
+
+<script>
+(function () {
+  var input = document.getElementById("shipAddress1");
+  var list = document.getElementById("addressSuggestions");
+  if (!input || !list) return;
+
+  var fields = {
+    city: document.getElementById("shipCity"),
+    region: document.getElementById("shipRegion"),
+    zip: document.getElementById("shipZip"),
+    country: document.getElementById("shipCountry"),
+  };
+
+  var debounce = null;
+  var controller = null;
+
+  input.addEventListener("input", function () {
+    var q = (input.value || "").trim();
+    if (q.length < 3) { hide(); return; }
+    clearTimeout(debounce);
+    debounce = setTimeout(function () { search(q); }, 350);
+  });
+
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") hide();
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!input.contains(e.target) && !list.contains(e.target)) hide();
+  });
+
+  function hide() {
+    list.style.display = "none";
+    list.innerHTML = "";
+  }
+
+  function search(q) {
+    if (controller) controller.abort();
+    controller = new AbortController();
+
+    var url = "https://photon.komoot.io/api/"
+      + "?q=" + encodeURIComponent(q)
+      + "&limit=5&lang=en";
+
+    fetch(url, { signal: controller.signal })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      list.innerHTML = "";
+      var features = (data && data.features) || [];
+      if (!features.length) { hide(); return; }
+
+      features.forEach(function (f) {
+        var p = f.properties || {};
+        var label = formatLabel(p);
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "list-group-item list-group-item-action py-2 small";
+        btn.textContent = label;
+        btn.addEventListener("click", function () { pick(p); });
+        list.appendChild(btn);
+      });
+      list.style.display = "block";
+    })
+    .catch(function (err) {
+      if (err.name !== "AbortError") hide();
+    });
+  }
+
+  function formatLabel(p) {
+    var parts = [];
+    if (p.housenumber && p.street) parts.push(p.housenumber + " " + p.street);
+    else if (p.street) parts.push(p.street);
+    else if (p.name) parts.push(p.name);
+    if (p.suburb) parts.push(p.suburb);
+    if (p.city) parts.push(p.city);
+    if (p.state) parts.push(p.state);
+    if (p.postcode) parts.push(p.postcode);
+    if (p.country) parts.push(p.country);
+    return parts.join(", ") || p.name || "";
+  }
+
+  function pick(p) {
+    var street = [p.housenumber, p.street].filter(Boolean).join(" ");
+    if (street) input.value = street;
+    else if (p.name) input.value = p.name;
+
+    if (fields.city) {
+      fields.city.value = p.suburb || p.city || p.district || "";
+    }
+    if (fields.region) {
+      fields.region.value = p.state || "";
+    }
+    if (fields.zip) {
+      fields.zip.value = p.postcode || "";
+    }
+    if (fields.country) {
+      fields.country.value = (p.countrycode || "").toUpperCase();
+    }
+
+    hide();
+    input.focus();
+  }
+})();
+</script>
 
 <%- include("../../modules/footer.ejs") %>

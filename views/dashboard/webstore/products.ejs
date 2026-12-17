@@ -23,8 +23,10 @@
       <p class="text-muted small">
         Products come from Stripe, so they are created and priced there. This page sets
         what Stripe has no opinion about: which category each one sits in on the storefront,
-        and whether the public can see it. Hiding a product also stops it being purchased.
-        Existing subscriptions keep renewing either way.
+        whether the public can see it, and which ranks can purchase it. Hiding a product
+        also stops it being purchased. A rank-locked product is only visible to players
+        holding at least one of the selected ranks. Existing subscriptions keep renewing
+        either way.
       </p>
 
       <% if (stripeError) { %>
@@ -72,6 +74,8 @@
                     <th style="width:200px">Category</th>
                     <th style="width:90px">Order</th>
                     <th style="width:96px">Visible</th>
+                    <th style="width:300px">Availability</th>
+                    <th style="width:160px">Rank Lock</th>
                     <th style="width:80px"></th>
                   </tr>
                 </thead>
@@ -115,6 +119,71 @@
                                  <%= item.visible === false ? '' : 'checked' %>
                                  title="Show this product on the storefront">
                         </div>
+                      </td>
+                      <td>
+                        <%
+                          function fmtDT(d) {
+                            if (!d) return '';
+                            var dt = d instanceof Date ? d : new Date(d);
+                            if (isNaN(dt.getTime())) return '';
+                            return dt.toISOString().slice(0, 16);
+                          }
+                        %>
+                        <div class="d-flex gap-1 align-items-center">
+                          <input form="saveProduct<%= item.slug %>" type="datetime-local"
+                                 name="availableFrom" class="form-control form-control-sm"
+                                 value="<%= fmtDT(item.availableFrom) %>"
+                                 title="Available from (leave empty for immediate)" style="width:145px">
+                          <span class="text-muted small">to</span>
+                          <input form="saveProduct<%= item.slug %>" type="datetime-local"
+                                 name="availableUntil" class="form-control form-control-sm"
+                                 value="<%= fmtDT(item.availableUntil) %>"
+                                 title="Available until (leave empty for indefinite)" style="width:145px">
+                        </div>
+                        <% if (item.availableFrom || item.availableUntil) { %>
+                          <small class="text-muted">
+                            <% var now = new Date(); %>
+                            <% if (item.availableFrom && now < new Date(item.availableFrom)) { %>
+                              <i class="fa-solid fa-clock text-warning me-1"></i>Not yet available
+                            <% } else if (item.availableUntil && now >= new Date(item.availableUntil)) { %>
+                              <i class="fa-solid fa-clock text-danger me-1"></i>Expired
+                            <% } else { %>
+                              <i class="fa-solid fa-clock text-success me-1"></i>Active
+                            <% } %>
+                          </small>
+                        <% } %>
+                      </td>
+                      <td>
+                        <%
+                          var allRanks = (typeof selectableRanks !== 'undefined' && Array.isArray(selectableRanks)) ? selectableRanks : [];
+                          var itemRanks = (typeof rankAccessMap !== 'undefined' && rankAccessMap instanceof Map)
+                            ? (rankAccessMap.get(String(item.stripePriceId)) || [])
+                            : (item.requiredRanks || []);
+                          var itemRankSet = new Set(itemRanks.map(function(s) { return String(s).toLowerCase(); }));
+                        %>
+                        <% if (allRanks.length === 0) { %>
+                          <span class="text-muted small">N/A</span>
+                        <% } else { %>
+                          <details class="rank-lock-picker">
+                            <summary class="btn btn-sm <%= itemRankSet.size > 0 ? 'btn-outline-info' : 'btn-outline-secondary' %>" style="font-size:0.75rem;">
+                              <i class="fa-solid fa-lock fa-fw me-1"></i><%= itemRankSet.size > 0 ? itemRankSet.size + ' rank' + (itemRankSet.size !== 1 ? 's' : '') : 'None' %>
+                            </summary>
+                            <div class="border rounded p-2 mt-1 bg-white shadow-sm" style="position:absolute;z-index:10;max-height:200px;overflow-y:auto;min-width:180px;">
+                              <% allRanks.forEach(function (rank) { %>
+                                <div class="form-check">
+                                  <input form="saveProduct<%= item.slug %>" class="form-check-input" type="checkbox"
+                                         name="rankSlugs" value="<%= rank.rankSlug %>"
+                                         id="rank_<%= item.slug %>_<%= rank.rankSlug %>"
+                                         <%= itemRankSet.has(rank.rankSlug) ? 'checked' : '' %>>
+                                  <label class="form-check-label small" for="rank_<%= item.slug %>_<%= rank.rankSlug %>">
+                                    <%= rank.displayName || rank.rankSlug %>
+                                  </label>
+                                </div>
+                              <% }) %>
+                            </div>
+                          </details>
+                        <% } %>
+                        <input form="saveProduct<%= item.slug %>" type="hidden" name="rankSlugs" value="">
                       </td>
                       <td class="text-end">
                         <%# The form sits here, empty, with the inputs above pointing at it by id,

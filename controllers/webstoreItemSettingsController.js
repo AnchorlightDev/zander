@@ -36,7 +36,8 @@ function rowToSettingFull(r) {
 /** Every settings row. Callers index these by stripePriceId themselves. */
 export async function getAllItemSettings() {
   const rows = await query(
-    `SELECT stripePriceId, categoryId, categoryManual, visible, sortOrder, createdAt, updatedAt
+    `SELECT stripePriceId, categoryId, categoryManual, visible, sortOrder,
+            availableFrom, availableUntil, createdAt, updatedAt
        FROM webstoreItemSettings`
   );
   return rows.map(rowToSettingFull);
@@ -44,7 +45,8 @@ export async function getAllItemSettings() {
 
 export async function getItemSettings(stripePriceId) {
   const rows = await query(
-    `SELECT stripePriceId, categoryId, categoryManual, visible, sortOrder, createdAt, updatedAt
+    `SELECT stripePriceId, categoryId, categoryManual, visible, sortOrder,
+            availableFrom, availableUntil, createdAt, updatedAt
        FROM webstoreItemSettings WHERE stripePriceId = ?`,
     [stripePriceId]
   );
@@ -62,21 +64,27 @@ export async function getItemSettings(stripePriceId) {
  * (`categoryManual = 1`): a later Stripe-metadata sync must never overwrite it,
  * even when the admin explicitly chose "no category".
  */
-export async function upsertItemSettings(stripePriceId, { categoryId, visible = true, sortOrder = 0 }) {
+export async function upsertItemSettings(stripePriceId, { categoryId, visible = true, sortOrder = 0, availableFrom, availableUntil }) {
+  const from = availableFrom instanceof Date ? availableFrom : (availableFrom ? new Date(availableFrom) : null);
+  const until = availableUntil instanceof Date ? availableUntil : (availableUntil ? new Date(availableUntil) : null);
   await query(
-    `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder)
-     VALUES (?, ?, 1, ?, ?)
+    `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder, availableFrom, availableUntil)
+     VALUES (?, ?, 1, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        categoryId     = VALUES(categoryId),
        categoryManual = 1,
        visible        = VALUES(visible),
        sortOrder      = VALUES(sortOrder),
+       availableFrom  = VALUES(availableFrom),
+       availableUntil = VALUES(availableUntil),
        updatedAt      = NOW()`,
     [
       String(stripePriceId),
       categoryId === null || categoryId === undefined || categoryId === "" ? null : Number(categoryId),
       visible ? 1 : 0,
       Number(sortOrder) || 0,
+      from && !isNaN(from.getTime()) ? from : null,
+      until && !isNaN(until.getTime()) ? until : null,
     ]
   );
 }
@@ -130,6 +138,62 @@ export async function reassignItems(fromCategoryId, toCategoryId) {
     [toCategoryId, fromCategoryId]
   );
   return result.affectedRows || 0;
+}
+
+// ---------------------------------------------------------------------------
+// Rank-restricted items
+// ---------------------------------------------------------------------------
+
+function normaliseRankSlugs(value) {
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(",")
+      : [];
+  const seen = new Set();
+  for (const entry of raw) {
+    if (entry === null || entry === undefined) continue;
+    const slug = String(typeof entry === "object" ? (entry.rankSlug ?? "") : entry)
+      .trim()
+      .toLowerCase();
+    if (slug) seen.add(slug);
+  }
+  return [...seen];
+}
+
+export async function getAllItemRankAccess() {
+  const rows = await query(
+    `SELECT stripePriceId, rankSlug FROM webstoreItemRankAccess`
+  );
+  const byPrice = new Map();
+  for (const r of rows) {
+    const key = String(r.stripePriceId);
+    if (!byPrice.has(key)) byPrice.set(key, []);
+    byPrice.get(key).push(r.rankSlug);
+  }
+  return byPrice;
+}
+
+export async function getItemRankAccess(stripePriceId) {
+  const rows = await query(
+    `SELECT rankSlug FROM webstoreItemRankAccess WHERE stripePriceId = ?`,
+    [String(stripePriceId)]
+  );
+  return rows.map((r) => r.rankSlug);
+}
+
+export async function setItemRankAccess(stripePriceId, rankSlugs) {
+  const slugs = normaliseRankSlugs(rankSlugs);
+  const pid = String(stripePriceId);
+  await query(`DELETE FROM webstoreItemRankAccess WHERE stripePriceId = ?`, [pid]);
+  if (slugs.length > 0) {
+    const placeholders = slugs.map(() => "(?, ?)").join(", ");
+    const params = slugs.flatMap((slug) => [pid, slug]);
+    await query(
+      `INSERT INTO webstoreItemRankAccess (stripePriceId, rankSlug) VALUES ${placeholders}`,
+      params
+    );
+  }
 }
 
 /**

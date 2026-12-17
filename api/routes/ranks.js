@@ -10,6 +10,7 @@ import {
 } from "../../lib/discord/rankRoleSync.mjs";
 import { syncAllRanks, syncUserRanks } from "../../controllers/rankSyncController.js";
 import { isAboveHighestRank, isSameUser } from "../../lib/rankPromotion.mjs";
+import { hasPermission as checkNode } from "../../lib/discord/permissions.mjs";
 
 const LUCKPERMS_PLAYERS_TABLE = "luckperms_players";
 const LUCKPERMS_GROUP_PERMISSIONS_TABLE = "luckperms_group_permissions";
@@ -307,25 +308,7 @@ export default function rankApiRoute(app, config, db, features, lang) {
   }
 
   function permissionMatch(permissions, node) {
-    if (!Array.isArray(permissions) || !node) {
-      return false;
-    }
-
-    const requested = node.trim();
-    if (!requested) {
-      return false;
-    }
-
-    return permissions.some((permission) => {
-      if (!permission) return false;
-      if (permission === "*") return true;
-      if (permission === requested) return true;
-      if (permission.endsWith(".*")) {
-        const base = permission.slice(0, -1);
-        return requested.startsWith(base);
-      }
-      return false;
-    });
+    return checkNode(permissions, node);
   }
 
   async function updateGroupNode(rankSlug, key, rawValue) {

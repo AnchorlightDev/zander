@@ -15,7 +15,7 @@ export class NicknameCheckListener extends Listener {
   }
 
   async run(oldMember, newMember) {
-    if (!features.discord.events.nicknameCheck) return;
+    if (!features?.discord?.events?.nicknameCheck) return;
     if (!newMember.guild) return;
     if (newMember.user.bot) return;
 

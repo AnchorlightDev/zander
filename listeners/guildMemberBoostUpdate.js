@@ -17,16 +17,15 @@ export class GuildMemberBoostUpdateListener extends Listener {
   }
 
   async run(oldMember, newMember) {
-    if (features.discord.events.guildMemberBoost) {
+    if (features?.discord?.events?.guildMemberBoost) {
       if (!newMember.guild) return;
       if (newMember.user.bot) return;
 
       const oldStatus = oldMember.premiumSince;
       const newStatus = newMember.premiumSince;
 
-      const welcomeHook = new Webhook(config.discord.webhooks.welcome);
-
       if (!oldStatus && newStatus) {
+        const welcomeHook = new Webhook(config.discord.webhooks.welcome);
         let embed = new MessageBuilder()
           .setTitle(
             `\`${newMember.user.username}\` has boosted the Server! :tada:`

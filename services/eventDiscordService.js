@@ -611,9 +611,12 @@ export async function cancelGuildScheduledEvent(event, guildId, guildEventId) {
 /**
  * Run all enabled Discord actions for an event on a given trigger.
  * config should include: { channelId, guildId, createGuildEvent }
+ * options.skipActionTypes leaves those action types out (e.g. ["discord_message"]).
  */
-export async function runDiscordActionsForEvent(event, trigger, discordConfig = {}) {
-  const actions = (event.actions || []).filter((a) => a.enabled && a.trigger === trigger);
+export async function runDiscordActionsForEvent(event, trigger, discordConfig = {}, { skipActionTypes = [] } = {}) {
+  const actions = (event.actions || []).filter(
+    (a) => a.enabled && a.trigger === trigger && !skipActionTypes.includes(a.actionType)
+  );
 
   for (const action of actions) {
     const cfg = action.config || {};

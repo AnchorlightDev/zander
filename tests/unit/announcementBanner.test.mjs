@@ -102,3 +102,44 @@ describe("dismissal", () => {
     expect((script.match(/catch \(e\)/g) || []).length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("appearance", () => {
+  // getWebAnnouncement() attaches the resolved style as `banner`.
+  const styled = async (style, over = {}) => {
+    const { resolveBannerStyle } = await import("../../lib/announcementBannerStyle.mjs");
+    return render(banner({ banner: resolveBannerStyle(style), ...over }));
+  };
+
+  it("defaults to the info theme with a Learn more button", () => {
+    const html = render(banner());
+    expect(html).toContain("announcementWebBanner--info");
+    expect(html).toMatch(/announcementWebBanner-cta[^>]*>Learn more/);
+  });
+
+  it("renders the theme, icon, heading and button text", async () => {
+    const html = await styled({ theme: "festive", icon: "gift", title: "Secret Santa", buttonText: "Join now" });
+    expect(html).toContain("announcementWebBanner--festive");
+    expect(html).toContain('class="fa-solid fa-gift"');
+    expect(html).toContain("Secret Santa</strong>");
+    expect(html).toMatch(/>Join now</);
+  });
+
+  it("sets custom colours as CSS variables", async () => {
+    const html = await styled({ theme: "custom", background: "#112233" });
+    expect(html).toContain('style="--ann-bg:#112233;--ann-fg:#ffffff;"');
+  });
+
+  it("drops the close button and the dismissal key when it is not dismissible", async () => {
+    const html = await styled({ dismissible: false });
+    expect(html).not.toContain("announcementWebBanner-dismiss");
+    expect(html).not.toContain("data-announcement-key");
+    expect(html).not.toContain("<script");
+  });
+
+  it("ignores a tampered banner object rather than writing it into the page", () => {
+    const html = render(banner({ banner: { themeClass: 'x" onclick="alert(1)', cssVars: "background:url(x)" } }));
+    expect(html).toContain("announcementWebBanner--info");
+    expect(html).not.toContain("onclick");
+    expect(html).not.toContain("url(x)");
+  });
+});

@@ -156,7 +156,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       );
     } catch (error) {
       console.error("[finance] GET /dashboard/finance:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
       return res.redirect("/dashboard");
     }
   });
@@ -188,7 +188,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Account created.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/accounts/create:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return backToFinance(req, res);
   });
@@ -212,7 +212,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Account updated.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/accounts/:accountId/edit:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return backToFinance(req, res);
   });
@@ -240,7 +240,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Balance recorded.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/accounts/:accountId/balance:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return backToFinance(req, res);
   });
@@ -258,7 +258,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Balance record deleted.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/accounts/balance/:balanceId/delete:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return backToFinance(req, res);
   });
@@ -293,7 +293,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Budget override saved for this month.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/budget/override:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect(`/dashboard/finance?year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}`);
   });
@@ -315,7 +315,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Reverted to the template amount for this month.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/budget/override/reset:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect(`/dashboard/finance?year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}`);
   });
@@ -337,7 +337,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "One-off budget item added.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/budget/one-off/create:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect(`/dashboard/finance?year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}`);
   });
@@ -358,7 +358,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "One-off budget item deleted.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/budget/one-off/:id/delete:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect(`/dashboard/finance?year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}`);
   });
@@ -379,7 +379,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Budget entry created.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/budget/create:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect("/dashboard/finance");
   });
@@ -406,7 +406,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Budget entry updated.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/budget/:budgetId/edit:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect("/dashboard/finance");
   });
@@ -445,7 +445,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       );
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/budget/:budgetId/delete:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect(backToMonth);
   });
@@ -553,7 +553,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       );
     } catch (error) {
       console.error("[finance] GET /dashboard/finance/reports:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
       return res.redirect("/dashboard/finance");
     }
   });
@@ -578,7 +578,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Finance report published.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/reports/publish:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
 
     return res.redirect(`/dashboard/finance/reports?year=${encodeURIComponent(req.body?.year || "")}&month=${encodeURIComponent(req.body?.month || "")}`);
@@ -598,7 +598,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Finance report locked.", res);
     } catch (error) {
       console.error("[finance] POST /dashboard/finance/reports/lock:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
 
     return res.redirect(`/dashboard/finance/reports?year=${encodeURIComponent(req.body?.year || "")}&month=${encodeURIComponent(req.body?.month || "")}`);
@@ -636,7 +636,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       );
     } catch (error) {
       console.error("[finance] GET /dashboard/finance/settings:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
       return res.redirect("/dashboard/finance");
     }
   });
@@ -656,7 +656,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Category created.", res);
     } catch (error) {
       console.error("[finance] POST settings/categories/create:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect("/dashboard/finance/settings");
   });
@@ -699,7 +699,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Category updated.", res);
     } catch (error) {
       console.error("[finance] POST settings/categories/:id/edit:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect("/dashboard/finance/settings");
   });
@@ -721,7 +721,7 @@ export default function dashboardFinanceRoute(app, fetch, config, db, features, 
       setBannerCookie("success", "Category deleted.", res);
     } catch (error) {
       console.error("[finance] POST settings/categories/:id/delete:", error);
-      setBannerCookie("danger", error.message, res);
+      setBannerCookie("danger", "An internal error occurred", res);
     }
     return res.redirect("/dashboard/finance/settings");
   });

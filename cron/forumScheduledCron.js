@@ -10,6 +10,7 @@
 import cron from "node-cron";
 import { createRequire } from "module";
 import { publishDueScheduledDiscussions } from "../controllers/forumController.js";
+import { logPublished } from "../lib/forums/forumLog.mjs";
 
 const require = createRequire(import.meta.url);
 const features = require("../lib/config/features.cjs");
@@ -20,6 +21,10 @@ const forumScheduledTask = cron.schedule("* * * * *", async () => {
 
   try {
     const published = await publishDueScheduledDiscussions();
+    for (const id of published) {
+      // eslint-disable-next-line no-await-in-loop
+      await logPublished(id, "its scheduled time");
+    }
     if (published.length) {
       console.log(
         `[forumScheduledCron] Published ${published.length} scheduled discussion(s): ${published.join(", ")}`

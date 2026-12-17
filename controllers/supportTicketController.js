@@ -343,7 +343,7 @@ async function buildAvatarUrl(profile) {
 export async function getSupportCategories() {
   return new Promise((resolve, reject) => {
     db.query("SELECT * FROM supportTicketCategories", (err, results) => {
-      if (err) reject(err);
+      if (err) return reject(err);
       resolve(results);
     });
   });
@@ -428,7 +428,7 @@ export async function getSupportCategoriesWithPermissions() {
     db.query(
       "SELECT c.*, GROUP_CONCAT(p.roleId) as permissions FROM supportTicketCategories c LEFT JOIN supportTicketCategoryPermissions p ON c.categoryId = p.categoryId GROUP BY c.categoryId",
       (err, results) => {
-        if (err) reject(err);
+        if (err) return reject(err);
         resolve(results);
       }
     );
@@ -441,7 +441,7 @@ export async function getCategoryName(categoryId) {
       "SELECT name FROM supportTicketCategories WHERE categoryId = ?",
       [categoryId],
       (err, results) => {
-        if (err) reject(err);
+        if (err) return reject(err);
         resolve(results[0] ? results[0].name : "");
       }
     );
@@ -464,7 +464,7 @@ export async function addCategoryPermission(categoryId, roleId) {
           "INSERT INTO supportTicketCategoryPermissions (categoryId, roleId) VALUES (?, ?)",
           [categoryId, roleId],
           (err, results) => {
-            if (err) reject(err);
+            if (err) return reject(err);
             resolve(results);
           }
         );
@@ -1789,9 +1789,15 @@ export async function emailGuestTicketUpdate(ticket, { kind, actorName = "", mes
     // Closing runs through more than one path (status message and status
     // notification), so send the "resolved" email once per ticket per minute.
     if (kind === "closed") {
+        const now = Date.now();
         const last = recentGuestCloseEmails.get(ticket.ticketId) || 0;
-        if (Date.now() - last < 60_000) return;
-        recentGuestCloseEmails.set(ticket.ticketId, Date.now());
+        if (now - last < 60_000) return;
+        recentGuestCloseEmails.set(ticket.ticketId, now);
+        if (recentGuestCloseEmails.size > 500) {
+            for (const [id, ts] of recentGuestCloseEmails) {
+                if (now - ts >= 60_000) recentGuestCloseEmails.delete(id);
+            }
+        }
     }
     const siteName = config.siteConfiguration?.siteName || "Support";
     const siteUrl = config.siteConfiguration?.siteUrl || process.env.siteAddress || "";
@@ -1836,13 +1842,19 @@ export async function notifyTicketStatusChange(ticketId, status, actor) {
 
 export async function getUserIdByDiscordId(discordId) {
     return new Promise((resolve, reject) => {
-        db.query("SELECT userId FROM users WHERE discordId = ?", [discordId], (err, results) => {
-            if (err) {
-                reject(err);
-            } else {
-                resolve(results[0] ? results[0].userId : null);
+        // discordId is not unique (a support-bot ghost row can share it with the
+        // linked account); prefer the real account, as UserGetter.byDiscordId does.
+        db.query(
+            "SELECT userId FROM users WHERE discordId = ? ORDER BY COALESCE(is_placeholder, 0) ASC, userId ASC LIMIT 1",
+            [discordId],
+            (err, results) => {
+                if (err) {
+                    reject(err);
+                } else {
+                    resolve(results[0] ? results[0].userId : null);
+                }
             }
-        });
+        );
     });
 }
 
@@ -2062,10 +2074,11 @@ export async function searchLinkedUsers(query) {
     const term = query?.trim();
     if (!term || term.length < 2) return [];
 
+    const escaped = term.replace(/[%_\\]/g, (ch) => `\\${ch}`);
     return new Promise((resolve) => {
         db.query(
             "SELECT userId, username, discordId, profilePicture_type, profilePicture_email, uuid FROM users WHERE username LIKE ? AND discordId IS NOT NULL ORDER BY username ASC LIMIT 8",
-            [`${term}%`],
+            [`${escaped}%`],
             async (err, results) => {
                 if (err) {
                     console.error("searchLinkedUsers: failed to run query", err);

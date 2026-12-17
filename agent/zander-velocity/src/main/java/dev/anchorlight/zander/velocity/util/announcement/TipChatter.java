@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.util.announcement;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.stonelib.http.Response;
@@ -24,6 +25,10 @@ public class TipChatter {
     // Initialize the logger
     private static final Logger logger = LoggerFactory.getLogger(TipChatter.class);
 
+    // StoneLib's execute() has no response timeout; without a bound a stalled
+    // API would block this repeating task forever and pile up threads.
+    private static final long REQUEST_TIMEOUT_SECONDS = 10;
+
     public static void startAnnouncementTipTask() {
         String BaseAPIURL = ZanderVelocityMain.getConfig().getString(Route.from("BaseAPIURL"));
         String APIKey = ZanderVelocityMain.getConfig().getString(Route.from("APIKey"));
@@ -44,9 +49,10 @@ public class TipChatter {
                                     + URLEncoder.encode(serverName, StandardCharsets.UTF_8))
                             .setMethod(Request.Method.GET)
                             .addHeader("x-access-token", APIKey)
+                            .setTimeout(Duration.ofSeconds(10))
                             .build();
 
-                    Response res = req.execute();
+                    Response res = req.executeAsync().get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                     String json = res.getBody();
 
                     // $.data[0] is a definite path, so it throws rather than
@@ -80,7 +86,9 @@ public class TipChatter {
                     final Component toSend = message;
                     server.getPlayersConnected().forEach(player -> player.sendMessage(toSend));
                 } catch (Exception e) {
-                    logger.error("Announcement Tip failed for server " + serverName + ", will try again later.", e);
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    logger.warn("Announcement tip for {} failed, will try again next interval: {}", serverName,
+                            cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName());
                 }
             }
         }).repeat(interval, TimeUnit.MINUTES).schedule();

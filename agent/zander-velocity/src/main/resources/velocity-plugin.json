@@ -13,7 +13,7 @@
     },
     {
       "id": "signedvelocity",
-      "optional": true
+      "optional": false
     }
   ]
 }

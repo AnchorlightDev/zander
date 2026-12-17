@@ -1,4 +1,4 @@
-import db from "./databaseController.js";
+import db, { withPoolTransaction } from "./databaseController.js";
 
 const executeQuery = (query, params = []) =>
   new Promise((resolve, reject) => {
@@ -152,13 +152,19 @@ export async function expirePunishment(id) {
   );
 }
 
+// Statuses where the punishment is still enforced. An appeal moves a row to
+// APPEAL_PENDING (and a refusal to APPEAL_REJECTED) without lifting it, so
+// expiry and reconciliation must include them or an appealed temp ban/mute
+// would never end.
+const ENFORCED_STATUSES_SQL = "status IN ('ACTIVE', 'APPEAL_PENDING', 'APPEAL_REJECTED')";
+
 /**
- * Find all active temporary punishments that have expired.
+ * Find all enforced temporary punishments that have expired.
  */
 export async function getExpiredActivePunishments() {
   return executeQuery(
     `SELECT * FROM discord_punishments
-     WHERE status = 'ACTIVE'
+     WHERE ${ENFORCED_STATUSES_SQL}
        AND expires_at IS NOT NULL
        AND expires_at <= UTC_TIMESTAMP()`
   );
@@ -169,7 +175,7 @@ export async function getExpiredActivePunishments() {
  */
 export async function getAllActivePunishments() {
   return executeQuery(
-    `SELECT * FROM discord_punishments WHERE status = 'ACTIVE' ORDER BY created_at DESC`
+    `SELECT * FROM discord_punishments WHERE ${ENFORCED_STATUSES_SQL} ORDER BY created_at DESC`
   );
 }
 
@@ -188,18 +194,22 @@ export async function updateDmStatus(id, dmStatus) {
  * @returns {Promise<number>} The inserted appeal ID.
  */
 export async function createAppeal({ punishmentId, discordUserId, appealReason }) {
-  const result = await executeQuery(
-    `INSERT INTO discord_punishment_appeals (punishment_id, discord_user_id, appeal_reason)
-     VALUES (?, ?, ?)`,
-    [punishmentId, discordUserId, appealReason]
-  );
+  // Both writes or neither: an appeal row without the punishment moving to
+  // APPEAL_PENDING would leave an orphan staff cannot resolve.
+  return withPoolTransaction(async (q) => {
+    const result = await q(
+      `INSERT INTO discord_punishment_appeals (punishment_id, discord_user_id, appeal_reason)
+       VALUES (?, ?, ?)`,
+      [punishmentId, discordUserId, appealReason]
+    );
 
-  await executeQuery(
-    `UPDATE discord_punishments SET status = 'APPEAL_PENDING', appeal_id = ? WHERE id = ?`,
-    [result.insertId, punishmentId]
-  );
+    await q(
+      `UPDATE discord_punishments SET status = 'APPEAL_PENDING', appeal_id = ? WHERE id = ?`,
+      [result.insertId, punishmentId]
+    );
 
-  return result.insertId;
+    return result.insertId;
+  });
 }
 
 /**

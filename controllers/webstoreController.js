@@ -27,7 +27,7 @@
  *   {{ isGift }}            — 'true' or 'false'
  */
 
-import db from "./databaseController.js";
+import db, { withPoolTransaction } from "./databaseController.js";
 import fetch from "node-fetch";
 import { publicGifterName } from "../lib/webstore/giftPrivacy.mjs";
 import { planStripeCategorySync } from "../lib/webstore/stripeCategorySync.mjs";
@@ -237,6 +237,22 @@ export async function createStripeCheckoutSession({
   body.append("metadata[isAnonymous]", isGift && isAnonymous ? "true" : "false");
   body.append("metadata[fulfillmentType]", item.fulfillmentType === "printify" ? "printify" : "digital");
 
+  const paymentDescription = isGift
+    ? `${item.displayName} - purchased by ${purchaserMinecraftUsername} for ${recipientMinecraftUsername}`
+    : `${item.displayName} - ${recipientMinecraftUsername}`;
+
+  if (mode === "payment") {
+    body.append("payment_intent_data[description]", paymentDescription);
+    body.append("payment_intent_data[metadata][username]", recipientMinecraftUsername);
+    body.append("payment_intent_data[metadata][purchaser]", purchaserMinecraftUsername);
+    body.append("payment_intent_data[metadata][userId]", String(userId));
+  } else {
+    body.append("subscription_data[description]", paymentDescription);
+    body.append("subscription_data[metadata][username]", recipientMinecraftUsername);
+    body.append("subscription_data[metadata][purchaser]", purchaserMinecraftUsername);
+    body.append("subscription_data[metadata][userId]", String(userId));
+  }
+
   // Physical order: add the pre-quoted shipping as a fixed-amount shipping
   // option (auto-selected, as it is the only one). Currency must match the
   // session currency, so callers pass the item's own currency here.
@@ -407,19 +423,38 @@ export async function getWebstoreItems(preferredCurrency = null) {
       // times one account can buy this item. Absent / <= 0 means unlimited.
       const parsedLimit = Number.parseInt(meta.purchase_limit, 10);
       const purchaseLimit = Number.isInteger(parsedLimit) && parsedLimit > 0 ? parsedLimit : null;
+      const purchaseLimitGroup =
+        typeof meta.purchase_limit_group === "string" && meta.purchase_limit_group.trim()
+          ? meta.purchase_limit_group.trim()
+          : null;
+      const variantGroup =
+        typeof meta.variant_group === "string" && meta.variant_group.trim()
+          ? meta.variant_group.trim()
+          : null;
+      const variantLabel =
+        typeof meta.variant_label === "string" && meta.variant_label.trim()
+          ? meta.variant_label.trim()
+          : null;
       return {
         slug: p.id,
         stripePriceId: p.id,
+        stripeProductId: p.product?.id || null,
         displayName: p.product?.name || p.nickname || p.id,
         description: p.product?.description || "",
         imageUrl: p.product?.images?.[0] || null,
+        images: Array.isArray(p.product?.images) && p.product.images.length ? p.product.images : [],
         priceCents: amount,
         currency,
         purchaseType: p.type === "recurring" || p.recurring ? "subscription" : "one_time",
+        subscriptionInterval: p.recurring?.interval || null,
+        subscriptionIntervalCount: p.recurring?.interval_count || null,
         fulfillmentType: isPrintify ? "printify" : "digital",
         printify,
         giftable,
         purchaseLimit,
+        purchaseLimitGroup,
+        variantGroup,
+        variantLabel,
         sortKey,
         stripeCategory,
       };
@@ -609,12 +644,15 @@ export async function getPurchaseByPaymentIntentId(paymentIntentId) {
  */
 export async function countUserItemPurchases(userId, itemSlug) {
   if (!userId || !itemSlug) return 0;
+  const slugs = Array.isArray(itemSlug) ? itemSlug : [itemSlug];
+  if (!slugs.length) return 0;
+  const placeholders = slugs.map(() => "?").join(",");
   const rows = await query(
     `SELECT COUNT(*) AS total
        FROM webstorePurchases
-      WHERE userId = ? AND itemSlug = ?
+      WHERE userId = ? AND itemSlug IN (${placeholders})
         AND status IN ('paid', 'fulfilled')`,
-    [userId, itemSlug]
+    [userId, ...slugs]
   );
   return Number(rows[0]?.total || 0);
 }
@@ -1003,46 +1041,54 @@ export async function enqueueCommands({
   if (!Array.isArray(commands) || !commands.length) return [];
 
   const minecraftCmds = commands.filter((c) => (c.commandType || "minecraft") === "minecraft");
-  const runIds = [];
+  if (!minecraftCmds.length) return [];
 
-  for (const cmd of minecraftCmds) {
-    const resolvedCommand = resolveCommandTemplate(cmd.commandTemplate, metadata);
+  // All of a purchase's commands, and each task's run row, commit together.
+  // The webhook treats "any grant run exists" as already fulfilled, so a
+  // partial enqueue followed by a Stripe retry would either grant twice or
+  // never deliver the remaining commands.
+  return withPoolTransaction(async (query) => {
+    const runIds = [];
 
-    // Insert executor task — picked up by zander-addon and run as a console command.
-    // Use the command's configured serverSlug so the right server claims the task.
-    const taskSlug = cmd.serverSlug || "any";
-    const taskResult = await query(
-      `INSERT INTO executorTasks (slug, command, status, priority, metadata, createdAt, updatedAt)
-       VALUES (?, ?, 'pending', ?, ?, NOW(), NOW())`,
-      [
-        taskSlug,
-        resolvedCommand,
-        priority,
-        JSON.stringify({ source: "webstore", purchaseId, action, ...metadata }),
-      ]
-    );
+    for (const cmd of minecraftCmds) {
+      const resolvedCommand = resolveCommandTemplate(cmd.commandTemplate, metadata);
 
-    const executorTaskId = taskResult.insertId;
+      // Insert executor task — picked up by zander-addon and run as a console command.
+      // Use the command's configured serverSlug so the right server claims the task.
+      const taskSlug = cmd.serverSlug || "any";
+      const taskResult = await query(
+        `INSERT INTO executorTasks (slug, command, status, priority, metadata, createdAt, updatedAt)
+         VALUES (?, ?, 'pending', ?, ?, NOW(), NOW())`,
+        [
+          taskSlug,
+          resolvedCommand,
+          priority,
+          JSON.stringify({ source: "webstore", purchaseId, action, ...metadata }),
+        ]
+      );
 
-    const runResult = await query(
-      `INSERT INTO webstoreCommandRuns
-         (purchaseId, stripeSubscriptionId, action, commandTemplate,
-          resolvedCommand, executorTaskId, status, attempts)
-       VALUES (?, ?, ?, ?, ?, ?, 'queued', 0)`,
-      [
-        purchaseId,
-        stripeSubscriptionId || null,
-        action,
-        cmd.commandTemplate,
-        resolvedCommand,
-        executorTaskId,
-      ]
-    );
+      const executorTaskId = taskResult.insertId;
 
-    runIds.push(runResult.insertId);
-  }
+      const runResult = await query(
+        `INSERT INTO webstoreCommandRuns
+           (purchaseId, stripeSubscriptionId, action, commandTemplate,
+            resolvedCommand, executorTaskId, status, attempts)
+         VALUES (?, ?, ?, ?, ?, ?, 'queued', 0)`,
+        [
+          purchaseId,
+          stripeSubscriptionId || null,
+          action,
+          cmd.commandTemplate,
+          resolvedCommand,
+          executorTaskId,
+        ]
+      );
 
-  return runIds;
+      runIds.push(runResult.insertId);
+    }
+
+    return runIds;
+  });
 }
 
 /**
@@ -1831,6 +1877,51 @@ export async function updateCommand(commandId, { action, commandType, commandTem
       commandId,
     ]
   );
+}
+
+/**
+ * Copy a price's commands and storefront settings onto a replacement price
+ * (a price change makes a new Stripe price; see lib/webstore/stripeAdmin.mjs).
+ * The old price keeps its own rows, so purchases already on it still fulfil.
+ */
+export async function copyPriceConfiguration(fromPriceId, toPriceId) {
+  return withPoolTransaction(async (q) => {
+    const commands = await q(
+      `INSERT INTO webstoreStripeCommands (stripePriceId, action, commandType, commandTemplate, serverSlug, sortOrder)
+       SELECT ?, action, commandType, commandTemplate, serverSlug, sortOrder
+         FROM webstoreStripeCommands WHERE stripePriceId = ?`,
+      [toPriceId, fromPriceId]
+    );
+    await q(
+      `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder)
+       SELECT ?, categoryId, categoryManual, visible, sortOrder
+         FROM webstoreItemSettings WHERE stripePriceId = ?`,
+      [toPriceId, fromPriceId]
+    );
+    // Point what refers to the product at the new price: rank catalogue
+    // entries (/ranks) and scheduled show/hide steps.
+    const catalogue = await q(
+      `SELECT id, stripePriceIds FROM rankCatalog WHERE JSON_CONTAINS(stripePriceIds, JSON_QUOTE(?))`,
+      [fromPriceId]
+    );
+    for (const row of catalogue) {
+      const ids = typeof row.stripePriceIds === "string" ? JSON.parse(row.stripePriceIds) : row.stripePriceIds || [];
+      const next = [...new Set(ids.map((id) => (id === fromPriceId ? toPriceId : id)))];
+      await q(`UPDATE rankCatalog SET stripePriceIds = ? WHERE id = ?`, [JSON.stringify(next), row.id]);
+    }
+    const jobs = await q(
+      `UPDATE scheduled_job_actions
+          SET payload = JSON_SET(payload, '$.stripePriceId', ?)
+        WHERE actionType = 'webstore_visibility'
+          AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.stripePriceId')) = ?`,
+      [toPriceId, fromPriceId]
+    );
+    return {
+      commandsCopied: commands?.affectedRows || 0,
+      rankCatalogEntries: catalogue.length,
+      scheduledSteps: jobs?.affectedRows || 0,
+    };
+  });
 }
 
 export async function deleteCommand(commandId) {

@@ -33,6 +33,14 @@ import {
   changeVote,
 } from "../controllers/forumPollController.js";
 import {
+  createTimePoll,
+  getTimePollByDiscussionId,
+  submitAvailability,
+  updateTimePollMeta,
+  changeTimePollSlotSize,
+} from "../controllers/forumTimePollController.js";
+import { validateTimePollInput } from "../lib/timePoll.mjs";
+import {
   getGlobalImage,
   isFeatureWebRouteEnabled,
   isLoggedIn,
@@ -47,8 +55,7 @@ import {
 } from "../services/rankMetaService.js";
 import { buildLockCopy, isSupporterEvent } from "../lib/eventAccess.js";
 import { getWebAnnouncement } from "../controllers/announcementController.js";
-import { MessageBuilder, Webhook } from "discord-webhook-node";
-import { sendWebhookMessage } from "../lib/discord/webhooks.mjs";
+import { sendForumLog, stripHtmlAndTruncate } from "../lib/forums/forumLog.mjs";
 import { hasActiveWebBan } from "../controllers/discordPunishmentController.js";
 import {
   addReaction,
@@ -221,58 +228,8 @@ function buildPostPermalink(req, discussion, postId) {
   return `${baseUrl}/forums/discussion/${discussion.discussionId}${slug}#post-${postId}`;
 }
 
-const FORUM_LOG_COLORS = {
-  create: 0x22c55e,   // green
-  reply: 0x3b82f6,    // blue
-  edit: 0xf59e0b,     // amber
-  delete: 0xef4444,   // red
-  lock: 0xf97316,     // orange
-  unlock: 0x22c55e,   // green
-  sticky: 0xa855f7,   // purple
-  unsticky: 0x6b7280, // gray
-  archive: 0x64748b,  // slate
-  unarchive: 0x22c55e,// green
-  report: 0xdc2626,   // red
-};
-
-function stripHtmlAndTruncate(html, maxLength = 200) {
-  if (!html) return "";
-  // Limit input length before applying regex to prevent ReDoS
-  const capped = String(html).slice(0, 50_000);
-  const text = capped
-    .replace(/<[^>]{0,2000}>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (text.length <= maxLength) return text;
-  return text.slice(0, maxLength) + "…";
-}
-
-function sendForumLog(config, { action, title, description, url, avatarUrl, fields }) {
-  const webhookUrl = config.discord?.webhooks?.forumLog;
-  if (!webhookUrl) return;
-
-  try {
-    const hook = new Webhook(webhookUrl);
-    const embed = new MessageBuilder()
-      .setTitle(title)
-      .setColor(FORUM_LOG_COLORS[action] || 0x6b7280)
-      .setTimestamp();
-
-    if (description) embed.setDescription(description);
-    if (url) embed.setURL(url);
-    if (avatarUrl) embed.setThumbnail(avatarUrl);
-    if (fields) {
-      fields.forEach(([name, value, inline]) => {
-        if (value) embed.addField(name, value, inline ?? true);
-      });
-    }
-
-    sendWebhookMessage(hook, embed, { context: `forums#${action}` });
-  } catch (err) {
-    console.error("Failed to send forum log webhook", err);
-  }
-}
+// The forum log (Discord webhook) lives in lib/forums/forumLog.mjs, shared
+// with the MCP tools, scheduler actions and the scheduled-publish cron.
 
 /**
  * Render the right thing when someone cannot view a forum category.
@@ -710,6 +667,35 @@ export default function forumRoutes(
       }
     }
 
+    // Time poll (scheduling / availability). Mutually exclusive with the choice poll.
+    const timePollEnabled = req.body.timePollEnabled === "1" && !pollEnabled;
+    let timePollInput = null;
+    if (timePollEnabled) {
+      let candidateInstants = [];
+      if (req.body.timePollCandidates) {
+        try { candidateInstants = JSON.parse(req.body.timePollCandidates); } catch { candidateInstants = []; }
+      }
+      timePollInput = {
+        question: req.body.timePollQuestion,
+        mode: req.body.timePollMode === "candidates" ? "candidates" : "grid",
+        rangeStartDate: req.body.timePollFrom || null,
+        rangeEndDate: req.body.timePollTo || null,
+        dayStartMinute: req.body.timePollStart || null,
+        dayEndMinute: req.body.timePollEnd || null,
+        slotMinutes: Number.parseInt(req.body.timePollGran, 10) || 30,
+        organizerTimeZone: (req.body.timePollTz || "").trim(),
+        candidateInstants,
+        allowMaybe: req.body.timePollAllowMaybe === "1",
+        showRespondents: req.body.timePollShowRespondents === "1",
+        expiresAt: req.body.timePollExpiresAt || null,
+      };
+      const tpErrors = validateTimePollInput(timePollInput);
+      if (tpErrors.length) {
+        setBannerCookie("danger", tpErrors[0], res);
+        return res.redirect(`/forums/category/${category.slug}/new`);
+      }
+    }
+
     // Draft now, publish now, or schedule for later. Scheduling is gated.
     const publishState = resolvePublishState({
       mode: req.body.publishMode,
@@ -744,6 +730,14 @@ export default function forumRoutes(
           });
         } catch (pollErr) {
           console.error("[FORUMS] Failed to create poll, discussion created without one", pollErr);
+        }
+      }
+
+      if (timePollEnabled && timePollInput) {
+        try {
+          await createTimePoll(discussion.discussionId, userId, timePollInput);
+        } catch (tpErr) {
+          console.error("[FORUMS] Failed to create time poll, discussion created without one", tpErr);
         }
       }
 
@@ -829,7 +823,8 @@ export default function forumRoutes(
       // A draft or scheduled thread is not public: only its author and
       // moderators can open it (to preview, edit, or publish). To everyone
       // else it simply does not exist.
-      const isOwnThread = getCurrentUserId(req) === discussion.createdBy;
+      const viewerId = getCurrentUserId(req);
+      const isOwnThread = viewerId != null && viewerId === discussion.createdBy;
       const canModerateThread = userCanModerate(req);
       if (discussion.status !== "published" && !isOwnThread && !canModerateThread) {
         await renderForumsView(app, res, req, "session/notFound", { pageTitle: `404 Not Found` }, config, features);
@@ -886,6 +881,10 @@ export default function forumRoutes(
         console.error("[FORUMS] Failed to load poll", err);
         return null;
       });
+      const timePoll = await getTimePollByDiscussionId(discussionId, viewerUserId).catch((err) => {
+        console.error("[FORUMS] Failed to load time poll", err);
+        return null;
+      });
 
       // Reactions, and the Discord post this discussion is bridged to (if any).
       try {
@@ -925,6 +924,7 @@ export default function forumRoutes(
           discussion,
           posts,
           poll,
+          timePoll,
           moment,
           canReply,
           canModerate,
@@ -1179,7 +1179,8 @@ export default function forumRoutes(
       }
 
       const canModerate = userCanModerate(req);
-      const isAuthor = getCurrentUserId(req) === discussion.createdBy;
+      const editUserId = getCurrentUserId(req);
+      const isAuthor = editUserId != null && editUserId === discussion.createdBy;
 
       if (!canModerate && !isAuthor) {
         await renderForumsView(
@@ -1202,6 +1203,10 @@ export default function forumRoutes(
         getCategoriesForUser(permissions),
       ]);
       const originalPost = posts.find((post) => post.isOriginal);
+      const timePoll = await getTimePollByDiscussionId(discussionId, getCurrentUserId(req)).catch((err) => {
+        console.error("[FORUMS] Failed to load time poll for edit", err);
+        return null;
+      });
 
       await renderForumsView(
         app,
@@ -1215,6 +1220,7 @@ export default function forumRoutes(
           category,
           discussion,
           originalPost,
+          timePoll,
         },
         config,
         features
@@ -1281,6 +1287,34 @@ export default function forumRoutes(
         editorUserId: getCurrentUserId(req),
       });
 
+      // Editable time poll metadata (the slot grid itself is not editable here).
+      if ("timePollQuestion" in req.body || "timePollAllowMaybe" in req.body || "timePollCloseAt" in req.body || "timePollSlotMinutes" in req.body) {
+        try {
+          const tp = await getTimePollByDiscussionId(discussionId, null);
+          if (tp) {
+            const fields = {
+              allowMaybe: req.body.timePollAllowMaybe === "1",
+              showRespondents: req.body.timePollShowRespondents === "1",
+            };
+            const q = (req.body.timePollQuestion || "").trim();
+            if (q) fields.question = q;
+            if ("timePollCloseAt" in req.body) {
+              const v = (req.body.timePollCloseAt || "").trim();
+              fields.expiresAt = v || null;
+            }
+            await updateTimePollMeta(tp.timePollId, fields);
+
+            // Changing the slot size regenerates the grid and resets responses.
+            const newSize = Number.parseInt(req.body.timePollSlotMinutes, 10);
+            if (tp.mode === "grid" && [15, 30, 60].includes(newSize) && newSize !== tp.slotMinutes) {
+              await changeTimePollSlotSize(tp.timePollId, newSize);
+            }
+          }
+        } catch (tpErr) {
+          console.error("[FORUMS] Failed to update time poll meta", tpErr);
+        }
+      }
+
       const baseUrl = getSiteBaseUrl(req);
       const username = req.session?.user?.username || "Unknown";
       const uuid = req.session?.user?.uuid;
@@ -1334,7 +1368,8 @@ export default function forumRoutes(
     const { discussion, category } = result;
 
     const canModerate = userCanModerate(req);
-    const isAuthor = getCurrentUserId(req) === discussion.createdBy;
+    const deleteUserId = getCurrentUserId(req);
+    const isAuthor = deleteUserId != null && deleteUserId === discussion.createdBy;
 
     if (!canModerate && !isAuthor) {
       setBannerCookie(
@@ -1827,7 +1862,8 @@ export default function forumRoutes(
     }
 
     const { discussion, category } = result;
-    const isAuthor = getCurrentUserId(req) === discussion.createdBy;
+    const userId = getCurrentUserId(req);
+    const isAuthor = userId != null && userId === discussion.createdBy;
 
     if (!isAuthor && !userCanModerate(req)) {
       setBannerCookie("danger", "You do not have permission to publish this discussion.", res);
@@ -2072,6 +2108,37 @@ export default function forumRoutes(
   app.post("/forums/discussion/:discussionId/poll/vote/change", (req, res) =>
     handlePollVote(req, res, true)
   );
+
+  app.post("/forums/discussion/:discussionId/timepoll/respond", async function (req, res) {
+    if (!(await ensureFeature(req, res))) return;
+    if (!isLoggedIn(req)) {
+      setBannerCookie("warning", "You must be logged in to respond.", res);
+      return res.redirect("/login");
+    }
+    const userId = getCurrentUserId(req);
+    const discussionId = Number.parseInt(req.params.discussionId, 10);
+    const result = await getDiscussionWithCategory(discussionId);
+    if (!result || !userCanViewCategory(result.category, req)) {
+      setBannerCookie("danger", "Discussion not found.", res);
+      return res.redirect("/forums");
+    }
+    const redirectUrl = `/forums/discussion/${result.discussion.discussionId}/${result.discussion.slug}`;
+    const timePoll = await getTimePollByDiscussionId(discussionId, userId).catch(() => null);
+    if (!timePoll) {
+      setBannerCookie("danger", "Poll not found.", res);
+      return res.redirect(redirectUrl);
+    }
+    let marks = [];
+    try { marks = JSON.parse(req.body.marks || "[]"); } catch { marks = []; }
+    const zone = (req.body.respondentTimeZone || "").trim();
+    try {
+      await submitAvailability(timePoll.timePollId, userId, zone, marks);
+      setBannerCookie("success", "Your availability has been saved.", res);
+    } catch (error) {
+      setBannerCookie("danger", error.message || "Failed to save your availability.", res);
+    }
+    return res.redirect(redirectUrl);
+  });
 
   app.get("/forums/post/:postId/revisions", async function (req, res) {
     if (!(await ensureFeature(req, res))) {

@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.events;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.proxy.ProxyPingEvent;
 import com.velocitypowered.api.proxy.server.ServerPing.Builder;
@@ -44,6 +45,7 @@ public class UserOnProxyPing {
                     .setURL(baseAPIURL + "/announcement/get?announcementType=motd")
                     .setMethod(Request.Method.GET)
                     .addHeader("x-access-token", apiKey)
+                    .setTimeout(Duration.ofSeconds(10))
                     .build();
 
             Response res = req.execute();

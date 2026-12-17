@@ -15,6 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class StoreCommandService {
 
@@ -36,15 +37,24 @@ public class StoreCommandService {
 
     public void start() {
         // Periodic fallback: re-claim for all currently online players every 5 minutes
+        // Snapshot the online players on the main thread (Bukkit.getOnlinePlayers
+        // is not safe off it), then claim for them off the main thread.
         new BukkitRunnable() {
             @Override
             public void run() {
                 String serverSlug = serverSlug();
+                List<Map.Entry<UUID, String>> online = new ArrayList<>();
                 for (Player player : Bukkit.getOnlinePlayers()) {
-                    claimAndExecute(player.getUniqueId(), player.getName(), serverSlug);
+                    online.add(Map.entry(player.getUniqueId(), player.getName()));
                 }
+                if (online.isEmpty()) return;
+                CompletableFuture.runAsync(() -> {
+                    for (Map.Entry<UUID, String> entry : online) {
+                        claimAndExecute(entry.getKey(), entry.getValue(), serverSlug);
+                    }
+                });
             }
-        }.runTaskTimerAsynchronously(plugin, 300 * 20L, 300 * 20L);
+        }.runTaskTimer(plugin, 300 * 20L, 300 * 20L);
     }
 
     public void onPlayerJoin(UUID playerUuid, String playerName) {
@@ -54,14 +64,35 @@ public class StoreCommandService {
     private void claimAndExecute(UUID playerUuid, String playerName, String serverSlug) {
         if (!claimsInFlight.add(playerUuid)) return; // already in flight for this player
 
+        boolean handedOff = false;
         try {
             List<PendingCommand> commands = claim(playerUuid, playerName, serverSlug);
             if (commands.isEmpty()) return;
 
-            List<Integer> successIds = new ArrayList<>();
-            List<FailedCommand> failures = new ArrayList<>();
-            CountDownLatch latch = new CountDownLatch(commands.size());
+            // Written on the main thread by each command, read by the reporter.
+            List<Integer> successIds = Collections.synchronizedList(new ArrayList<>());
+            List<FailedCommand> failures = Collections.synchronizedList(new ArrayList<>());
+            // Report once the LAST command has run, however long the server
+            // takes. The old fixed 10s wait reported early under lag, so late
+            // commands were never reported and the lists were read mid-write.
+            AtomicInteger remaining = new AtomicInteger(commands.size());
+            Runnable finishOne = () -> {
+                if (remaining.decrementAndGet() > 0) return;
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        List<Integer> done;
+                        List<FailedCommand> failed;
+                        synchronized (successIds) { done = new ArrayList<>(successIds); }
+                        synchronized (failures) { failed = new ArrayList<>(failures); }
+                        if (!done.isEmpty()) reportCompleted(playerUuid, done);
+                        if (!failed.isEmpty()) reportFailed(playerUuid, failed);
+                    } finally {
+                        claimsInFlight.remove(playerUuid);
+                    }
+                });
+            };
 
+            if (!plugin.isEnabled()) return;
             for (PendingCommand cmd : commands) {
                 boolean asPlayer = "player".equalsIgnoreCase(cmd.executeAs()) || "self".equalsIgnoreCase(cmd.executeAs());
                 // Player-targeted commands run 1 tick later so the player is fully online
@@ -85,27 +116,16 @@ public class StoreCommandService {
                         plugin.getLogger().warning("[CommandBridge] Command " + cmd.id() + " failed: " + reason);
                         failures.add(new FailedCommand(cmd.id(), reason));
                     } finally {
-                        latch.countDown();
+                        finishOne.run();
                     }
                 }, delay);
             }
-
-            // Wait for all dispatched commands to finish before reporting
-            try {
-                latch.await(10, TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-
-            CompletableFuture.runAsync(() -> {
-                if (!successIds.isEmpty()) reportCompleted(playerUuid, successIds);
-                if (!failures.isEmpty()) reportFailed(playerUuid, failures);
-            });
-
+            // The last command's reporter now owns releasing claimsInFlight.
+            handedOff = true;
         } catch (Exception e) {
             plugin.getLogger().warning("[CommandBridge] Claim failed for " + playerName + ": " + e.getMessage());
         } finally {
-            claimsInFlight.remove(playerUuid);
+            if (!handedOff) claimsInFlight.remove(playerUuid);
         }
     }
 

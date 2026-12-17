@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.velocity.commands;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.proxy.Player;
@@ -50,6 +51,7 @@ public class verify implements SimpleCommand {
                                     .setMethod(Request.Method.POST)
                                     .addHeader("x-access-token", apiKey)
                                     .setRequestBody(body.toString())
+                                    .setTimeout(Duration.ofSeconds(10))
                                     .build();
 
                             String json = req.execute().getBody();
@@ -98,6 +100,7 @@ public class verify implements SimpleCommand {
                                 .setMethod(Request.Method.POST)
                                 .addHeader("x-access-token", apiKey)
                                 .setRequestBody(body.toString())
+                                .setTimeout(Duration.ofSeconds(10))
                                 .build();
 
                         String json = req.execute().getBody();

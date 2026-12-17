@@ -1,3 +1,12 @@
+<script>
+  // Every dashboard page wraps its content in #wpbody-content; mark it as the
+  // main landmark (a literal <main> cannot be opened and closed from the
+  // shared chrome without breaking the #wpcontent layout).
+  (function () {
+    var content = document.getElementById("wpbody-content");
+    if (content && !content.hasAttribute("role")) content.setAttribute("role", "main");
+  }());
+</script>
 <!-- Admin footer — minimal, no public-site chrome -->
 <div id="wpfooter" role="contentinfo" style="
   padding: 10px 20px;
@@ -28,7 +37,7 @@
 </div>
 
 <!-- ── Reference Drawer ──────────────────────────────────────────────────── -->
-<div id="refDrawer" class="ref-drawer" role="complementary" aria-label="Admin reference" hidden>
+<div id="refDrawer" class="ref-drawer" role="dialog" aria-modal="true" aria-label="Admin reference" hidden>
   <div class="ref-drawer-header">
     <span class="ref-drawer-title"><i class="fas fa-book-open me-2"></i>Reference</span>
     <button type="button" class="ref-drawer-close" id="refDrawerClose" aria-label="Close reference">
@@ -227,24 +236,58 @@ zander.discord.punish.history</div>
   var closeBtn = document.getElementById('refDrawerClose');
   var search   = document.getElementById('refSearch');
 
+  var returnTo = null;
+  var hideTimer = null;
+
   function open() {
+    clearTimeout(hideTimer);
+    returnTo = document.activeElement;
     drawer.hidden   = false;
     backdrop.hidden = false;
     requestAnimationFrame(function () {
       drawer.classList.add('ref-drawer--open');
     });
     if (toggle) toggle.setAttribute('aria-expanded', 'true');
+    // Move focus into the drawer; it sits at the end of the page, so without
+    // this a keyboard user had to Tab through the whole page to reach it.
+    (search || closeBtn || drawer).focus();
+  }
+
+  function finishClose() {
+    drawer.hidden   = true;
+    backdrop.hidden = true;
   }
 
   function close() {
+    if (drawer.hidden) return;
     drawer.classList.remove('ref-drawer--open');
     if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    // Hide on transitionend, with a fallback: if the transition never runs
+    // (reduced motion, tab in the background) the drawer stayed tabbable.
     drawer.addEventListener('transitionend', function onEnd() {
-      drawer.hidden   = true;
-      backdrop.hidden = true;
-      drawer.removeEventListener('transitionend', onEnd);
+      clearTimeout(hideTimer);
+      finishClose();
     }, { once: true });
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(finishClose, 400);
+    var target = returnTo && document.contains(returnTo) ? returnTo : toggle;
+    if (target) target.focus();
+    returnTo = null;
   }
+
+  // Keep Tab inside the open drawer, like any modal dialog.
+  drawer.addEventListener('keydown', function (e) {
+    if (e.key !== 'Tab') return;
+    var focusables = Array.prototype.filter.call(
+      drawer.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'),
+      function (el) { return el.offsetParent !== null; }
+    );
+    if (!focusables.length) return;
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
 
   if (toggle)   toggle.addEventListener('click', function () {
     drawer.hidden ? open() : close();

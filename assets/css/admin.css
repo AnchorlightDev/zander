@@ -1808,3 +1808,59 @@ body.wp-admin code            { font-size: 12px; color: var(--wp-text); backgrou
   table.table-stack > tbody > tr > td > * { max-width: 100%; }
   .table-responsive:has(> table.table-stack) { overflow-x: visible; }
 }
+
+
+/* ==========================================================================
+   Keyboard accessibility
+   --------------------------------------------------------------------------
+   Several rules above remove the focus outline (a:focus, .btn:focus, form
+   fields). That left keyboard users with no idea where they were. These
+   rules come last so they win, and use :focus-visible so the ring shows for
+   keyboard focus but not after a mouse click.
+   ========================================================================== */
+:focus-visible,
+a:focus-visible,
+button:focus-visible,
+.btn:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  /* Blue ring with a white halo: visible on light pages and on dark bars. */
+  outline: 3px solid #0b57d0 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px #fff !important;
+}
+
+/* Programmatic focus targets (the skip-link target, dialogs focused on
+   open) are not controls, so they get no ring. */
+.skip-target:focus,
+[tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* "Skip to main content": off screen until it receives keyboard focus. */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 100000;
+  padding: 10px 16px;
+  background: #0b57d0;
+  color: #fff !important;
+  font-weight: 600;
+  border-radius: 4px;
+  text-decoration: none;
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
+}

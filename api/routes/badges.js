@@ -48,7 +48,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, data: badges });
     } catch (error) {
       console.error("[badges] GET /api/badges/user/:username:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -61,7 +61,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, data: badges });
     } catch (error) {
       console.error("[badges] GET /admin/badges:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -76,7 +76,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, message: "Badge created.", data: badge });
     } catch (error) {
       console.error("[badges] POST /admin/badges:", error);
-      if (!res.sent) return res.status(400).send({ success: false, message: `${error.message || error}` });
+      if (!res.sent) return res.status(400).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -97,7 +97,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, message: "Badge updated.", data: badge });
     } catch (error) {
       console.error("[badges] PUT /admin/badges/:id:", error);
-      if (!res.sent) return res.status(400).send({ success: false, message: `${error.message || error}` });
+      if (!res.sent) return res.status(400).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -116,7 +116,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, message: "Badge deleted." });
     } catch (error) {
       console.error("[badges] DELETE /admin/badges/:id:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -132,7 +132,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, message: "Badge duplicated.", data: badge });
     } catch (error) {
       console.error("[badges] POST /admin/badges/:id/duplicate:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error.message || error}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -148,7 +148,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, data: badges });
     } catch (error) {
       console.error("[badges] GET /admin/badges/user/:userId:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -168,7 +168,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, message: "Badge assigned." });
     } catch (error) {
       console.error("[badges] POST /admin/badges/:id/assign/:userId:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 
@@ -185,7 +185,7 @@ export default function badgeApiRoute(app, config, db, features, lang) {
       return res.send({ success: true, message: "Badge removed from user." });
     } catch (error) {
       console.error("[badges] DELETE /admin/badges/:id/assign/:userId:", error);
-      if (!res.sent) return res.status(500).send({ success: false, message: `${error}` });
+      if (!res.sent) return res.status(500).send({ success: false, message: "An internal error occurred" });
     }
   });
 }

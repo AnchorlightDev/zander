@@ -1,6 +1,8 @@
 package dev.anchorlight.zander.velocity.events.session;
 
+import dev.anchorlight.zander.velocity.util.ApiLog;
 import com.velocitypowered.api.event.Subscribe;
+import java.time.Duration;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
@@ -8,8 +10,10 @@ import dev.dejvokep.boostedyaml.route.Route;
 import dev.anchorlight.stonelib.http.Request;
 import dev.anchorlight.stonelib.http.Response;
 import dev.anchorlight.zander.velocity.ZanderVelocityMain;
-import dev.anchorlight.zander.velocity.model.discord.DiscordLeave;
+import dev.anchorlight.zander.velocity.util.ChatLogClient;
 import dev.anchorlight.zander.velocity.model.session.SessionDestroy;
+
+import java.util.concurrent.TimeUnit;
 
 public class UserOnDisconnect {
     @Subscribe
@@ -28,7 +32,8 @@ public class UserOnDisconnect {
         boolean isConnected = isConnected(ZanderVelocityMain.getProxy(), player.getUsername());
         if (isConnected) return;
 
-        ZanderVelocityMain.getProxy().getScheduler().buildTask(ZanderVelocityMain.getInstance(), () -> {
+        // Same per-player queue as UserOnLogin, so this never overtakes /session/create.
+        ZanderVelocityMain.getSessionQueue().submit(player.getUniqueId(), () -> {
             //
             // Destroy Session API POST
             //
@@ -42,35 +47,20 @@ public class UserOnDisconnect {
                         .setMethod(Request.Method.POST)
                         .addHeader("x-access-token", APIKey)
                         .setRequestBody(destroySession.toString())
+                        .setTimeout(Duration.ofSeconds(10))
                         .build();
 
-                Response destroySessionRes = destroySessionReq.execute();
-                ZanderVelocityMain.getLogger().info("Response (" + destroySessionRes.getStatusCode() + "): " + destroySessionRes.getBody());
+                Response destroySessionRes = destroySessionReq.executeAsync().get(UserOnLogin.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                ApiLog.result("Session close", player.getUsername(), destroySessionRes);
             } catch (Exception e) {
-                ZanderVelocityMain.getLogger().error("Error destroying session for " + player.getUsername(), e);
+                ApiLog.failed("Session close", player.getUsername(), e);
             }
 
             //
             // Send Discord API POST for disconnect message
             //
-            try {
-                DiscordLeave leave = DiscordLeave.builder()
-                        .username(player.getUsername())
-                        .build();
-
-                Request discordLeaveReq = Request.builder()
-                        .setURL(BaseAPIURL + "/discord/leave")
-                        .setMethod(Request.Method.POST)
-                        .addHeader("x-access-token", APIKey)
-                        .setRequestBody(leave.toString())
-                        .build();
-
-                Response discordLeaveRes = discordLeaveReq.execute();
-                ZanderVelocityMain.getLogger().info("Response (" + discordLeaveRes.getStatusCode() + "): " + discordLeaveRes.getBody());
-            } catch (Exception e) {
-                ZanderVelocityMain.getLogger().error("Error sending Discord leave notification for " + player.getUsername(), e);
-            }
-        }).schedule();
+            ChatLogClient.leave(player.getUsername());
+        });
     }
 
     public static boolean isConnected(ProxyServer proxy, String playerName) {

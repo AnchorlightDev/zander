@@ -1,6 +1,7 @@
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 const config = require("../lib/config/config.cjs");
+const features = require("../lib/config/features.cjs");
 import { Command } from "@sapphire/framework";
 import {
   MessageFlags,
@@ -200,6 +201,10 @@ export class SupportCommand extends Command {
   }
 
   async chatInputRun(interaction) {
+    // The Support module switch covers Discord as well as the website.
+    if (!features.support) {
+      return interaction.reply({ content: "Support tickets have been disabled by your System Administrator.", flags: MessageFlags.Ephemeral });
+    }
     try {
       return await this._handleSubcommand(interaction);
     } catch (error) {
@@ -857,6 +862,11 @@ export class SupportCommand extends Command {
         });
       }
 
+      // Two channel fetches and a send can outlast Discord's 3s window; defer
+      // first so a slow fetch cannot post the panel and then fail the reply
+      // (staff would retry and post a duplicate panel).
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
       const configuredPanelChannelId =
         config.discord?.supportPanelChannelId ?? process.env.SUPPORT_CHANNEL_ID;
       const configuredTicketCategoryId =
@@ -921,11 +931,10 @@ export class SupportCommand extends Command {
         components: [new ActionRowBuilder().addComponents(createButton)],
       });
 
-      return interaction.reply({
+      return interaction.editReply({
         content: `Posted a Create Ticket panel in ${targetChannel} using the ${
           ticketCategory ? `\`${ticketCategory.name}\`` : "default"
         } ticket category.`,
-        flags: MessageFlags.Ephemeral,
       });
     }
   }

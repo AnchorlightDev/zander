@@ -12,6 +12,7 @@ import {
   generateLog,
 } from "../../api/common.js";
 import { adminViewData } from "../../admin/adminHelpers.js";
+import { actionPermissionErrors } from "../../lib/scheduler/actionPermissions.mjs";
 import { prisma } from "../../controllers/databaseController.js";
 import { getWebAnnouncement } from "../../controllers/announcementController.js";
 import { listPosts } from "../../services/announcementPostService.js";
@@ -34,6 +35,24 @@ import { runJobNow } from "../../services/schedulerRunner.mjs";
 
 const NODE = "zander.web.scheduler";
 
+/** The signed-in user's permission nodes. */
+function sessionPermissions(req) {
+  const permissions = req.session?.user?.permissions;
+  return Array.isArray(permissions) ? permissions : [];
+}
+
+/**
+ * Why this user may not enable or run job `id`, or null if they may. Enabling
+ * or running a job carries out its actions, so it needs the same permissions
+ * as saving them (see lib/scheduler/actionPermissions.mjs).
+ */
+async function jobPermissionRefusal(req, id) {
+  const job = await getJob(id);
+  if (!job) return null;
+  const errors = await actionPermissionErrors(job.actions || [], sessionPermissions(req), { loadJob: getJob });
+  return errors.length ? errors.join(" ") : null;
+}
+
 export default function dashboardSchedulerSiteRoute(app, client, fetch, config, features, lang) {
   async function discordChannels() {
     const guildId = config.discord?.guildId ?? process.env.DISCORD_GUILD_ID;
@@ -55,7 +74,7 @@ export default function dashboardSchedulerSiteRoute(app, client, fetch, config, 
   }
 
   async function pickerData() {
-    const [channels, forumDrafts, posts, routines, slugs, products, accessServers, ranks] = await Promise.all([
+    const [channels, forumDrafts, posts, routines, slugs, products, accessServers, ranks, events, forumThreads, forumCategories, jobs] = await Promise.all([
       discordChannels(),
       prisma.forumDiscussions.findMany({
         where: { status: { in: ["draft", "scheduled"] } },
@@ -73,6 +92,22 @@ export default function dashboardSchedulerSiteRoute(app, client, fetch, config, 
       // Servers with a Velocity name and the LuckPerms ranks, for server_access.
       prisma.servers.findMany({ where: { velocityName: { not: null } }, select: { displayName: true, velocityName: true }, orderBy: { position: "asc" } }).catch(() => []),
       listRanks().catch(() => []),
+      // For event_publish: events not live yet.
+      prisma.events.findMany({
+        where: { status: { in: ["draft", "pending_review", "approved", "rejected"] } },
+        select: { eventId: true, title: true, status: true, startAt: true },
+        orderBy: { startAt: "asc" },
+        take: 200,
+      }).catch(() => []),
+      // For forum_set_flags / forum_move: recent threads of any status.
+      prisma.forumDiscussions.findMany({
+        select: { discussionId: true, title: true, status: true },
+        orderBy: { discussionId: "desc" },
+        take: 200,
+      }).catch(() => []),
+      prisma.forumCategories.findMany({ select: { categoryId: true, name: true }, orderBy: { name: "asc" } }).catch(() => []),
+      // For scheduler_set_enabled.
+      prisma.scheduled_jobs.findMany({ select: { id: true, title: true, enabled: true }, orderBy: { id: "desc" }, take: 200 }).catch(() => []),
     ]);
     return {
       channels,
@@ -83,6 +118,10 @@ export default function dashboardSchedulerSiteRoute(app, client, fetch, config, 
       products: products.map((p) => ({ stripePriceId: p.stripePriceId, displayName: p.displayName })),
       accessServers: accessServers.map((s) => ({ velocityName: s.velocityName, displayName: s.displayName })),
       ranks,
+      events,
+      forumThreads,
+      forumCategories,
+      jobs,
     };
   }
 
@@ -169,6 +208,10 @@ export default function dashboardSchedulerSiteRoute(app, client, fetch, config, 
 
     const actor = req.session?.user?.userId ?? null;
     try {
+      // Some actions need more than zander.web.scheduler (publishing an event,
+      // moderating a forum thread): the author must hold what doing it by hand needs.
+      const permissionErrors = await actionPermissionErrors(payload.actions, sessionPermissions(req), { loadJob: getJob });
+      if (permissionErrors.length) throw Object.assign(new Error(permissionErrors.join(" ")), { errors: permissionErrors });
       if (payload.id) {
         await updateJob(payload.id, payload, actor);
         await generateLog(actor, "SUCCESS", "SCHEDULER", `Edited job ${payload.id}: ${JSON.stringify(payload).slice(0, 500)}`).catch(() => {});
@@ -203,6 +246,14 @@ export default function dashboardSchedulerSiteRoute(app, client, fetch, config, 
     if (!await hasPermission(NODE, req, res, features)) return;
     const id = Number(req.body?.id);
     const enabled = String(req.body?.enabled) === "1";
+    if (Number.isInteger(id) && enabled) {
+      const refusal = await jobPermissionRefusal(req, id);
+      if (refusal) {
+        res.setCookie?.("alertType", "danger", { path: "/" });
+        res.setCookie?.("alertContent", refusal, { path: "/" });
+        return res.redirect("/dashboard/scheduler");
+      }
+    }
     if (Number.isInteger(id)) {
       try { await setJobEnabled(id, enabled); await generateLog(req.session?.user?.userId ?? null, "SUCCESS", "SCHEDULER", `${enabled ? "Enabled" : "Disabled"} job ${id}`).catch(() => {}); }
       catch (e) { console.error("[dashboard/scheduler] toggle failed:", e?.message || e); }
@@ -249,6 +300,12 @@ export default function dashboardSchedulerSiteRoute(app, client, fetch, config, 
     const id = Number(req.body?.id);
     const actor = req.session?.user?.userId ?? null;
     if (Number.isInteger(id)) {
+      const refusal = await jobPermissionRefusal(req, id);
+      if (refusal) {
+        res.setCookie?.("alertType", "danger", { path: "/" });
+        res.setCookie?.("alertContent", refusal, { path: "/" });
+        return res.redirect(`/dashboard/scheduler/edit?id=${id}`);
+      }
       try {
         const result = await runJobNow(id, actor, { client, config });
         await generateLog(actor, "WARNING", "SCHEDULER", `Ran job ${id} now (${result.status})`).catch(() => {});

@@ -246,7 +246,29 @@
       rows.splice(index, block.length);
       rows.splice.apply(rows, [nextEnd - block.length, 0].concat(block));
     }
-    render();
+    render({ row: block[0], labels: [direction < 0 ? 'Move up' : 'Move down', direction < 0 ? 'Move down' : 'Move up'] });
+  }
+
+  // render() rebuilds the list, which drops keyboard focus. Put it back on the
+  // same control of the same item (wherever it now sits), or on the nearest
+  // sensible control if that button is gone or disabled.
+  function restoreFocus(focus) {
+    var boxes = document.getElementById('menuItems').children;
+    var index = focus.row ? rows.indexOf(focus.row) : -1;
+    if (index < 0 && typeof focus.index === 'number' && rows.length) {
+      index = Math.min(Math.max(focus.index, 0), rows.length - 1);
+    }
+    var target = null;
+    if (index >= 0 && boxes[index]) {
+      var buttons = Array.prototype.slice.call(boxes[index].querySelectorAll('.menu-item-head button:not(:disabled)'));
+      (focus.labels || []).some(function (label) {
+        target = buttons.find(function (b) { return b.getAttribute('aria-label') === label; }) || null;
+        return target;
+      });
+      if (!target) target = buttons[0] || null;
+    }
+    if (!target) target = document.querySelector('#addItems .accordion-button');
+    if (target) target.focus();
   }
 
   function field(label, input, help) {
@@ -322,7 +344,7 @@
     return '';
   }
 
-  function render() {
+  function render(focus) {
     var list = document.getElementById('menuItems');
     list.textContent = '';
     document.getElementById('menuEmpty').classList.toggle('d-none', rows.length > 0);
@@ -342,7 +364,7 @@
         iconButton('fa-solid fa-arrow-down', 'Move down', function () { move(index, 1); }, index === rows.length - 1),
       ]);
       if (data.maxDepth > 1) {
-        if (row.depth === 0) tools.appendChild(iconButton('fa-solid fa-indent', 'Put under the heading above', function () { row.depth = 1; render(); }, !canIndent(index)));
+        if (row.depth === 0) tools.appendChild(iconButton('fa-solid fa-indent', 'Put under the heading above', function () { row.depth = 1; render({ row: row, labels: ['Move out of the heading'] }); }, !canIndent(index)));
         else tools.appendChild(iconButton('fa-solid fa-outdent', 'Move out of the heading', function () {
           var moved = rows.splice(index, 1)[0];
           moved.depth = 0;
@@ -350,15 +372,16 @@
           var insertAt = index;
           while (insertAt < rows.length && rows[insertAt].depth > 0) insertAt++;
           rows.splice(insertAt, 0, moved);
-          render();
+          render({ row: moved, labels: ['Put under the heading above'] });
         }, isFooter));
       }
-      tools.appendChild(iconButton(row.open ? 'fa-solid fa-chevron-up' : 'fa-solid fa-pen', row.open ? 'Close' : 'Edit', function () { row.open = !row.open; render(); }));
+      tools.appendChild(iconButton(row.open ? 'fa-solid fa-chevron-up' : 'fa-solid fa-pen', row.open ? 'Close' : 'Edit', function () { row.open = !row.open; render({ row: row, labels: [row.open ? 'Close' : 'Edit'] }); }));
       tools.appendChild(iconButton('fa-solid fa-trash', 'Remove', function () {
         var count = blockEnd(index) - index;
         if (count > 1 && !confirm('Remove this heading and the ' + (count - 1) + ' item(s) under it?')) return;
         rows.splice(index, count);
-        render();
+        // Focus the item above (or the one that took its place), else the add panel.
+        render({ index: index > 0 ? index - 1 : 0, labels: ['Remove'] });
       }));
       head.appendChild(tools);
 
@@ -366,6 +389,7 @@
       if (row.open) box.appendChild(editor(row));
       list.appendChild(box);
     });
+    if (focus) restoreFocus(focus);
   }
 
   function add(item) {

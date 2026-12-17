@@ -128,6 +128,7 @@
                               name="username"
                               placeholder="Start typing a username…"
                               autocomplete="off"
+                              data-autocomplete-results="#rankLookupSuggestions"
                               required
                             >
                             <div id="rankLookupSuggestions"
@@ -376,8 +377,9 @@
   </div>
 </div>
 
+<script src="/js/userAutocomplete.js"></script>
 <script>
-  window.rankDirectory = <%- JSON.stringify(ranks).replace(/</g, '\\u003c') %>;
+  window.rankDirectory =<%- JSON.stringify(ranks).replace(/</g, '\\u003c') %>;
 </script>
 
 <script>

@@ -115,14 +115,14 @@ import siteRoutes from "./routes/index.js";
 import apiRoutes from "./api/routes/index.js";
 import uploadApiRoute from "./api/routes/upload.js";
 import apiRedirectRoutes from "./api/internal_redirect/index.js";
-import webstoreWebhookRoutes from "./api/internal_redirect/webstore.js";
+import webstoreWebhookRoutes, { printifyWebhookRoute } from "./api/internal_redirect/webstore.js";
 import configApiRoute from "./api/routes/config.js";
 
 // API token authentication
 import verifyToken from "./api/routes/verifyToken.js";
 import { mcpPrincipalHook } from "./lib/mcp/principal.mjs";
 import mcpRoutes from "./routes/mcpRoutes.js";
-import { getGlobalImage } from "./api/common.js";
+import { getGlobalImage, isFeatureWebRouteEnabled } from "./api/common.js";
 import { client } from "./controllers/discordController.js";
 
 function isExpectedClientError(error, statusCode) {
@@ -495,6 +495,10 @@ const buildApp = async () => {
     next();
   });
 
+  // Printify webhook — uses the normal JSON parser (not raw body) so Printify's
+  // URL validation succeeds. Registered outside the Stripe raw-body scope.
+  printifyWebhookRoute(app, config);
+
   await app.register(
     async (instance) => {
       // Config API routes (No token authentication)
@@ -570,6 +574,25 @@ const buildApp = async () => {
         req.notifications = await getNotificationSummary(req.session.user.userId, 5);
       } catch (error) {
         app.log.error(error);
+      }
+    }
+  });
+
+  // Module switches for dashboard sections whose route files do not check
+  // their own flag. Turning a module off at /dashboard/modules hides its menu
+  // item (admin/pageRegistry.js); this makes the pages and their POST actions
+  // unreachable too. Read at request time so a toggle needs no restart.
+  const DASHBOARD_MODULE_PREFIXES = [
+    ["/dashboard/support", () => features.support],
+    ["/dashboard/forums", () => features.forums],
+    ["/dashboard/resources", () => features.resources],
+  ];
+  app.addHook("preHandler", async (req, res) => {
+    const path = req.url.split("?")[0];
+    for (const [prefix, isEnabled] of DASHBOARD_MODULE_PREFIXES) {
+      if (path === prefix || path.startsWith(`${prefix}/`)) {
+        if (!(await isFeatureWebRouteEnabled(app, isEnabled(), req, res, features))) return res;
+        return;
       }
     }
   });

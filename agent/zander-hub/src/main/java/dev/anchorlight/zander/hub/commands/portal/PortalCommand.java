@@ -7,6 +7,7 @@ import dev.anchorlight.stonelib.region.SelectionWand;
 import dev.anchorlight.zander.hub.ConfigurationManager;
 import dev.anchorlight.zander.hub.ZanderHubMain;
 import dev.anchorlight.zander.hub.bridge.BridgeMessage;
+import dev.anchorlight.zander.hub.bridge.ConnectFeedback;
 import dev.anchorlight.zander.hub.portal.LocationPortalDestination;
 import dev.anchorlight.zander.hub.portal.PortalSounds;
 import dev.anchorlight.zander.hub.portal.Portal;
@@ -14,6 +15,8 @@ import dev.anchorlight.zander.hub.portal.PortalAppearance;
 import dev.anchorlight.zander.hub.portal.PortalRenderer;
 import dev.anchorlight.zander.hub.portal.PortalService;
 import dev.anchorlight.zander.hub.portal.ServerPortalDestination;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -315,10 +318,15 @@ public class PortalCommand implements CommandExecutor, TabCompleter {
         }
         String sound = args[1].equalsIgnoreCase("none") ? null : args[1];
         if (sound != null) {
-            if (!PortalSounds.isValid(sound)) {
-                msg(sender, "<red>Unknown sound: " + sound + "</red>");
+            org.bukkit.Sound resolved = PortalSounds.resolve(sound);
+            if (resolved == null) {
+                msg(sender, "<red>Unknown sound: " + MiniMessage.miniMessage().escapeTags(sound) + "</red>");
                 return;
             }
+            // Save the canonical key (minecraft:entity.enderman.teleport), which
+            // always passes the load check and resolves the same way later.
+            String canonical = PortalSounds.canonicalName(resolved);
+            if (canonical != null) sound = canonical;
         }
         Portal existing = found.get();
         portalService.put(new Portal(existing.id(), existing.displayName(), existing.enabled(), existing.region(),
@@ -451,31 +459,37 @@ public class PortalCommand implements CommandExecutor, TabCompleter {
         // Velocity performs the transfer over the target's own connection and enforces their server access.
         ZanderHubMain.bridgeClient.sendConnectRequest(target, "", serverId)
                 .whenComplete((response, error) -> Bukkit.getScheduler().runTask(ZanderHubMain.plugin, () -> {
-                    String result;
+                    // Names and ids are inserted as plain text; the proxy's reason goes through
+                    // ConnectFeedback, which never parses it as MiniMessage.
+                    ConnectFeedback.Messages messages = ConnectFeedback.from(ZanderHubMain.plugin.getConfig());
+                    Component result;
                     if (error != null) {
-                        result = "<red>Failed to send " + target.getName() + " to " + serverId + ": no response from Velocity.</red>";
+                        result = Component.text("Failed to send " + target.getName() + " to " + serverId
+                                + ": no response from Velocity.", NamedTextColor.RED);
                     } else {
                         result = switch (response) {
                             case BridgeMessage.ConnectStarted ignored ->
-                                    "<green>Connecting " + target.getName() + " to " + serverId + ".</green>";
-                            case BridgeMessage.ConnectDenied denied -> "<red>" + denied.reason() + "</red>";
-                            case BridgeMessage.ConnectFailed failed -> "<red>" + failed.reason() + "</red>";
-                            default -> "<red>Unexpected response from Velocity.</red>";
+                                    Component.text("Connecting " + target.getName() + " to " + serverId + ".", NamedTextColor.GREEN);
+                            case BridgeMessage.ConnectDenied denied -> ConnectFeedback.denied(messages, denied.reason());
+                            case BridgeMessage.ConnectFailed failed -> ConnectFeedback.failed(messages, failed.reason());
+                            default -> Component.text("Unexpected response from Velocity.", NamedTextColor.RED);
                         };
                     }
                     if (!(sender instanceof Player player) || player.isOnline()) {
-                        msg(sender, result);
+                        sender.sendMessage(result);
                     }
                     if (!self && target.isOnline() && response instanceof BridgeMessage.ConnectStarted) {
-                        msg(target, "<yellow>You are being sent to " + serverId + "...</yellow>");
+                        target.sendMessage(Component.text("You are being sent to " + serverId + "...", NamedTextColor.YELLOW));
                     }
                 }));
     }
 
-    private static Portal withDestination(Portal existing, dev.anchorlight.zander.hub.portal.PortalDestination destination) {
+    // Uses the full constructor: the 10-argument one resets appearance to NONE, which
+    // wiped a styled portal's look whenever its destination was changed.
+    static Portal withDestination(Portal existing, dev.anchorlight.zander.hub.portal.PortalDestination destination) {
         return new Portal(existing.id(), existing.displayName(), existing.enabled(), existing.region(), destination,
                 existing.permission(), existing.cooldownMs(), existing.sound(),
-                existing.successMessage(), existing.deniedMessage());
+                existing.successMessage(), existing.deniedMessage(), existing.appearance());
     }
 
     @Override

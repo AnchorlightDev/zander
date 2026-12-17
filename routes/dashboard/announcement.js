@@ -12,6 +12,14 @@ import {
 import { prisma } from "../../controllers/databaseController.js";
 import { isSafeLocalPath } from "../../lib/safeLocalPath.mjs";
 import {
+  BANNER_THEMES,
+  BANNER_THEME_LABELS,
+  BANNER_ICON_SUGGESTIONS,
+  BANNER_LIMITS,
+  DEFAULT_BANNER_STYLE,
+  normaliseBannerStyle,
+} from "../../lib/announcementBannerStyle.mjs";
+import {
   createPost,
   updatePost,
   deletePost,
@@ -43,6 +51,7 @@ function emptyState(preselect) {
     if (p !== "motd") platforms[p].link = "";
   }
   platforms.popup.popupButtonText = "";
+  platforms.web.bannerStyle = { ...DEFAULT_BANNER_STYLE };
   platforms.popup.popupImageUrl = "";
   platforms.hologram.hologramGroup = "default";
   platforms.hologram.sortOrder = 0;
@@ -68,6 +77,7 @@ function stateFromPost(post) {
     if (p !== "motd") st.link = row.link || "";
     if (p === "popup") { st.popupButtonText = row.popupButtonText || ""; st.popupImageUrl = row.popupImageUrl || ""; }
     if (p === "tip") st.targetServers = Array.isArray(row.targetServers) ? row.targetServers : [];
+    if (p === "web") st.bannerStyle = { ...DEFAULT_BANNER_STYLE, ...(normaliseBannerStyle(row.bannerStyle) || {}) };
     if (p === "hologram") {
       st.hologramGroup = row.hologramGroup || "default";
       st.sortOrder = Number.isFinite(row.sortOrder) ? row.sortOrder : 0;
@@ -106,6 +116,8 @@ function stateFromPayload(payload) {
     if (p !== "motd") st.link = row.link || "";
     if (p === "popup") { st.popupButtonText = row.popupButtonText || ""; st.popupImageUrl = row.popupImageUrl || ""; }
     if (p === "tip") st.targetServers = Array.isArray(row.targetServers) ? row.targetServers : [];
+    // Keep the submitted values as typed, so a re-render after an error shows them.
+    if (p === "web" && row.bannerStyle && typeof row.bannerStyle === "object") st.bannerStyle = { ...DEFAULT_BANNER_STYLE, ...row.bannerStyle };
     if (p === "hologram") {
       st.hologramGroup = row.hologramGroup || "default";
       st.sortOrder = Number.isFinite(row.sortOrder) ? row.sortOrder : 0;
@@ -152,6 +164,7 @@ export default function dashboardAnnouncementSiteRoute(app, fetch, config, db, f
         groups,
         servers,
         announcementWeb,
+        bannerOptions: { themes: BANNER_THEMES, themeLabels: BANNER_THEME_LABELS, icons: BANNER_ICON_SUGGESTIONS, limits: BANNER_LIMITS },
         ...(notices ? { notices } : {}),
         ...adminViewData(req, features),
       })

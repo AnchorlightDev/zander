@@ -93,6 +93,7 @@
 
   <!-- Main Stylesheet -->
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/announcementBanner.css">
 
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=<%= config.siteConfiguration.googleTag %>"></script>
@@ -108,3 +109,4 @@
 </head>
 
 <body id="top" data-authenticated="<%= req.session?.user ? 'true' : 'false' %>">
+<a class="skip-link" href="#main-content">Skip to main content</a>

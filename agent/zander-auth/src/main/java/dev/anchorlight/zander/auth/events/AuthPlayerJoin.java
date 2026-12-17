@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.auth.events;
 
 import dev.anchorlight.stonelib.http.Request;
+import java.time.Duration;
 import dev.anchorlight.stonelib.http.Response;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -43,6 +44,7 @@ public class AuthPlayerJoin implements Listener {
                     .setMethod(Request.Method.POST)
                     .addHeader("x-access-token", String.valueOf(plugin.getConfig().getString("APIKey")))
                     .setRequestBody(authUser.toString())
+                    .setTimeout(Duration.ofSeconds(10))
                     .build()
                     .executeAsync()
                     .orTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)

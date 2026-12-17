@@ -23,7 +23,7 @@
     <nav class="navbar navbar-expand-md navigation" id="navbar">
         <div class="container">
             <a class="navbar-brand" href="/"><img src="/images/siteLogo.png" alt="<%= config.siteConfiguration.siteName %> Logo" class="img-fluid"></a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarmain">
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarmain" aria-controls="navbarmain" aria-expanded="false" aria-label="Toggle navigation">
                 <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse" id="navbarmain">
@@ -122,3 +122,7 @@
 <%- include("../partials/wrappedPrompt.ejs") %>
 
 <%- include("../partials/announcementPopup.ejs") %>
+
+<%# Page content starts here and runs to the footer, which closes this
+    <main> (views/modules/footer.ejs). It is the skip link's target. %>
+<main id="main-content" class="skip-target" tabindex="-1">

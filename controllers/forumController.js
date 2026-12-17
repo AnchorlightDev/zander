@@ -71,42 +71,22 @@ export function forumViewerPermissions(req) {
 }
 
 export function permissionMatch(permissions, node) {
-  if (!node) {
-    return true;
-  }
-
-  if (!Array.isArray(permissions) || permissions.length === 0) {
-    return false;
-  }
+  if (!node) return true;
+  if (!Array.isArray(permissions) || permissions.length === 0) return false;
 
   const target = String(node).trim().toLowerCase();
-  if (!target) {
-    return true;
-  }
+  if (!target) return true;
 
   return permissions.some((permission) => {
-    if (!permission) {
-      return false;
-    }
-
+    if (!permission) return false;
     const candidate = String(permission).trim().toLowerCase();
-    if (!candidate) {
-      return false;
-    }
-
-    if (candidate === "*") {
-      return true;
-    }
-
-    if (candidate === target) {
-      return true;
-    }
-
+    if (!candidate) return false;
+    if (candidate === "*") return true;
+    if (candidate === target) return true;
     if (candidate.endsWith(".*")) {
       const base = candidate.slice(0, -1);
       return target.startsWith(base);
     }
-
     return false;
   });
 }
@@ -235,8 +215,9 @@ async function ensureUniqueCategorySlug(baseName, excludeCategoryId = null) {
   const baseSlug = slugify(baseName);
   let candidate = baseSlug;
   let counter = 1;
+  const MAX_ITERATIONS = 100;
 
-  while (true) {
+  while (counter <= MAX_ITERATIONS) {
     const params = [candidate];
     let queryText =
       "SELECT categoryId FROM forumCategories WHERE slug = ?";
@@ -254,6 +235,7 @@ async function ensureUniqueCategorySlug(baseName, excludeCategoryId = null) {
     counter += 1;
     candidate = `${baseSlug}-${counter}`;
   }
+  return `${baseSlug}-${Date.now()}`;
 }
 
 async function ensureUniqueDiscussionSlug(categoryId, baseName, excludeDiscussionId = null, q = query) {
@@ -662,10 +644,23 @@ export async function deleteDiscussion(discussionId, { origin = ORIGIN.WEB } = {
 
 export async function moveDiscussion(discussionId, newCategoryId, { origin = ORIGIN.WEB } = {}) {
   const discussion = await getDiscussionRow(discussionId);
-  await query(
-    `UPDATE forumDiscussions SET categoryId = ?, updatedAt = NOW() WHERE discussionId = ?`,
-    [newCategoryId, discussionId]
-  );
+  // Slugs are unique per category, so a discussion moved next to one with the
+  // same title needs a free slug in the target category (e.g. "-2").
+  const slug =
+    discussion && Number(discussion.categoryId) !== Number(newCategoryId)
+      ? await ensureUniqueDiscussionSlug(newCategoryId, discussion.slug || discussion.title, discussionId)
+      : discussion?.slug;
+  if (slug) {
+    await query(
+      `UPDATE forumDiscussions SET categoryId = ?, slug = ?, updatedAt = NOW() WHERE discussionId = ?`,
+      [newCategoryId, slug, discussionId]
+    );
+  } else {
+    await query(
+      `UPDATE forumDiscussions SET categoryId = ?, updatedAt = NOW() WHERE discussionId = ?`,
+      [newCategoryId, discussionId]
+    );
+  }
   if (discussion?.discordThreadId && Number(discussion.categoryId) !== Number(newCategoryId)) {
     // A Discord post cannot follow the discussion to another channel; the old
     // post is closed by the bridge (CLOSE_MOVED_THREAD, which takes the thread

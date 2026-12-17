@@ -15,7 +15,7 @@ export class GuildMessageListener extends Listener {
   run(message) {
     if (message.author?.bot) return;
 
-    if (features.discord.events.generalKenobi) {
+    if (features?.discord?.events?.generalKenobi) {
       if (message.content.toLowerCase().includes("hello there")) {
         message.channel.send("General Kenobi").catch((error) => {
           console.warn("[generalKenobi] Failed to reply:", error.message);

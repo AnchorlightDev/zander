@@ -137,14 +137,12 @@ public class PortalRepository {
         return new PortalAppearance(style, argb);
     }
 
-    private static final java.util.regex.Pattern VALID_SOUND_NAME = java.util.regex.Pattern.compile("^[A-Z0-9_]+$");
-
-    // Intentionally a syntactic check, not Sound.valueOf(...): in this Paper API version, Sound
-    // constants are backed by a live registry that only exists on a running server, so any
-    // registry-backed lookup throws IllegalStateException under plain JUnit. Real existence is
-    // validated later, at playback time, where a live server is guaranteed.
+    // Intentionally a syntactic check, not a registry lookup: Sound constants are backed by a live
+    // registry that only exists on a running server, so any lookup throws IllegalStateException
+    // under plain JUnit. Real existence is validated at playback time. The same check gates
+    // /zportal setsound, so anything that can be saved loads again.
     private static void validateSound(String sound) {
-        if (!VALID_SOUND_NAME.matcher(sound).matches()) {
+        if (!PortalSounds.isWellFormedName(sound)) {
             throw new IllegalArgumentException("invalid sound '" + sound + "'");
         }
     }

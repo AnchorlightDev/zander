@@ -441,6 +441,8 @@ model announcements {
   countdownFinishedText String?           @db.VarChar(512)
   /// tip only: JSON array of lower-case Velocity server names; NULL/[] = all servers.
   targetServers      Json?
+  /// web only: banner appearance (lib/announcementBannerStyle.mjs); NULL = default info banner.
+  bannerStyle        Json?
   startDate          DateTime?
   endDate            DateTime?
   updatedDate        DateTime?
@@ -643,6 +645,12 @@ model reports {
   reportReasonEvidence  String?  @db.MediumText
   reportPlatform        String   @db.VarChar(10)
   reportDateTime        DateTime @default(now())
+  status                String   @default("open") @db.VarChar(16)
+  handledBy             Int?
+  handledAt             DateTime? @db.DateTime(3)
+  resolutionNote        String?  @db.Text
+
+  @@index([status, reportDateTime], map: "reports_status_idx")
 }
 
 model vault {
@@ -1680,6 +1688,8 @@ model apiClients {
   createdAt       DateTime  @default(now())
   createdByUserId Int?
   revokedAt       DateTime?
+  /// Requests per minute across /api/*: null = site default, 0 = unlimited.
+  rateLimitPerMinute Int?
 
   @@index([isRevoked])
 }

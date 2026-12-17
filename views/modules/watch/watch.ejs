@@ -46,9 +46,9 @@
     <%# Creator filter bar — only shown when there are multiple creators %>
     <% if (creators.length > 1) { %>
     <div class="mb-4 d-flex flex-wrap gap-2 align-items-center" id="creator-filter">
-        <button class="btn btn-sm btn-dark active" data-filter="all">All creators</button>
+        <button type="button" class="btn btn-sm btn-dark active" data-filter="all" aria-pressed="true">All creators</button>
         <% for (const c of creators) { %>
-            <button class="btn btn-sm btn-outline-secondary" data-filter="<%= c.user_id %>">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="<%= c.user_id %>" aria-pressed="false">
                 <%= c.username %>
             </button>
         <% } %>
@@ -228,6 +228,7 @@
     filterBar.querySelectorAll('button').forEach(b => b.classList.remove('active', 'btn-dark', 'btn-outline-secondary'));
     filterBar.querySelectorAll('button').forEach(b => b.classList.add(b === btn ? 'btn-dark' : 'btn-outline-secondary'));
     btn.classList.add('active');
+    filterBar.querySelectorAll('button[data-filter]').forEach(b => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
 
     // Show/hide cards
     document.querySelectorAll('.watch-card-col').forEach(function (col) {

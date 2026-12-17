@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Order Confirmation</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        background-color: #f4f4f4;
+        margin: 0;
+        padding: 0;
+      }
+      .container {
+        max-width: 600px;
+        margin: 40px auto;
+        background: #ffffff;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      }
+      .header {
+        background-color: #007bff;
+        color: #ffffff;
+        padding: 24px;
+        text-align: center;
+      }
+      .content {
+        padding: 24px;
+        color: #333333;
+      }
+      .order-details {
+        background: #f8f9fa;
+        border-radius: 6px;
+        padding: 16px;
+        margin: 16px 0;
+      }
+      .order-details table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .order-details td {
+        padding: 6px 0;
+        vertical-align: top;
+      }
+      .order-details td:first-child {
+        font-weight: bold;
+        width: 120px;
+        color: #555;
+      }
+      .footer {
+        padding: 16px;
+        text-align: center;
+        font-size: 12px;
+        color: #888888;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1><%= siteName %></h1>
+      </div>
+      <div class="content">
+        <p>Hi <strong><%= customerName %></strong>,</p>
+        <p>Thanks for your order! We've received your payment and your order is being processed.</p>
+
+        <div class="order-details">
+          <table>
+            <tr>
+              <td>Order</td>
+              <td>#<%= purchaseId %></td>
+            </tr>
+            <tr>
+              <td>Item</td>
+              <td><%= itemName %></td>
+            </tr>
+            <tr>
+              <td>Amount</td>
+              <td><%= amount %></td>
+            </tr>
+            <% if (isPhysical) { %>
+            <tr>
+              <td>Ships to</td>
+              <td><%= shippingAddress %></td>
+            </tr>
+            <% } %>
+          </table>
+        </div>
+
+        <% if (isPhysical) { %>
+        <p>Your item will be printed and shipped to the address above. You'll receive another email with tracking information once it's on its way.</p>
+        <p>Shipping typically takes 5-12 business days depending on your location.</p>
+        <% } else { %>
+        <p>Your purchase is being applied to the server automatically. You don't need to be online right now.</p>
+        <% } %>
+
+        <% if (siteUrl) { %>
+        <p>You can view your purchase history at <a href="<%= siteUrl %>/webstore/history"><%= siteUrl %>/webstore/history</a>.</p>
+        <% } %>
+
+        <p>If you have any questions, please contact our staff team.</p>
+      </div>
+      <div class="footer">
+        &copy; <%= new Date().getFullYear() %> <%= siteName %>. All rights reserved.
+      </div>
+    </div>
+  </body>
+</html>

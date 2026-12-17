@@ -1,6 +1,7 @@
 package dev.anchorlight.zander.hub.events;
 
 import dev.anchorlight.zander.hub.ZanderHubMain;
+import dev.anchorlight.zander.hub.seasonal.SeasonalZone;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -11,8 +12,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 
 import java.time.Duration;
-import java.util.Calendar;
-import java.util.Date;
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 public class HubPlayerJoinChristmas implements Listener {
     ZanderHubMain plugin;
@@ -69,13 +70,14 @@ public class HubPlayerJoinChristmas implements Listener {
     }
 
     public boolean isChristmasOccasion() {
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTime(new Date());
+        // Same time zone as the seasonal snow, so both follow the community's
+        // calendar rather than the host machine's clock.
+        ZoneId zone = SeasonalZone.zoneFor(plugin.getConfig().getString("seasonal-snow.timezone"));
+        return isChristmasDay(LocalDate.now(zone));
+    }
 
-        int month = calendar.get(Calendar.MONTH);
-        int monthplus = month + 1;
-        int day = calendar.get(Calendar.DAY_OF_MONTH);
-
-        return monthplus == 12 && day == 24 || monthplus == 12 && day == 25;
+    /** Christmas Eve or Christmas Day. */
+    static boolean isChristmasDay(LocalDate date) {
+        return date.getMonthValue() == 12 && (date.getDayOfMonth() == 24 || date.getDayOfMonth() == 25);
     }
 }

@@ -15,8 +15,29 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import dev.anchorlight.zander.addon.service.FreezeService;
 
+import java.util.EnumSet;
+import java.util.Set;
+
 public class FreezeEvents implements Listener {
     private final FreezeService freezeService;
+
+    /// Teleports the frozen player triggers themselves. Staff moving them (COMMAND, e.g.
+    /// `/tp <frozen> <staff>`), other plugins (PLUGIN) and server-side UNKNOWN moves must still work.
+    private static final Set<PlayerTeleportEvent.TeleportCause> PLAYER_INITIATED = EnumSet.of(
+            PlayerTeleportEvent.TeleportCause.ENDER_PEARL,
+            PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT,
+            PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT,
+            PlayerTeleportEvent.TeleportCause.SPECTATE,
+            PlayerTeleportEvent.TeleportCause.NETHER_PORTAL,
+            PlayerTeleportEvent.TeleportCause.END_PORTAL,
+            PlayerTeleportEvent.TeleportCause.END_GATEWAY,
+            PlayerTeleportEvent.TeleportCause.DISMOUNT,
+            PlayerTeleportEvent.TeleportCause.EXIT_BED);
+
+    /// Whether a frozen player's teleport with this cause should be cancelled.
+    public static boolean blocksTeleportWhileFrozen(PlayerTeleportEvent.TeleportCause cause) {
+        return cause != null && PLAYER_INITIATED.contains(cause);
+    }
 
     public FreezeEvents(FreezeService freezeService) {
         this.freezeService = freezeService;
@@ -98,7 +119,7 @@ public class FreezeEvents implements Listener {
     @EventHandler
     public void onPlayerTeleport(PlayerTeleportEvent event) {
         if (freezeService.isFrozen(event.getPlayer().getUniqueId())) {
-            if (event.getCause() != PlayerTeleportEvent.TeleportCause.UNKNOWN) {
+            if (blocksTeleportWhileFrozen(event.getCause())) {
                 event.setCancelled(true);
                 event.getPlayer().sendMessage(net.kyori.adventure.text.Component.text("You cannot teleport while frozen.", net.kyori.adventure.text.format.NamedTextColor.RED));
             }

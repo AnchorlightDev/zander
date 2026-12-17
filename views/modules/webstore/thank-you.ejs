@@ -19,12 +19,29 @@
         <div class="text-center mb-5">
           <div style="font-size: 4rem; line-height: 1;" class="mb-3">&#127881;</div>
           <h2>Payment received!</h2>
+          <% if (isPhysical) { %>
           <p class="text-muted">
-            Your purchase is being processed. In-game commands will run on the server shortly —
+            Your order is being processed and will be shipped to the address you provided.
+            You'll receive shipping updates by email.
+          </p>
+          <% } else { %>
+          <p class="text-muted">
+            Your purchase is being processed. In-game commands will run on the server shortly -
             you don't need to be online right now.
           </p>
+          <% } %>
         </div>
 
+        <% if (isPhysical) { %>
+        <div class="alert alert-success">
+          <h5 class="alert-heading">What happens next?</h5>
+          <ul class="mb-0">
+            <li>Your item will be printed and shipped to your address.</li>
+            <li>Shipping times vary by location, typically 5-12 business days.</li>
+            <li>You'll get an email with tracking information once it ships.</li>
+          </ul>
+        </div>
+        <% } else { %>
         <div class="alert alert-success">
           <h5 class="alert-heading">What happens next?</h5>
           <ul class="mb-0">
@@ -50,11 +67,19 @@
           </a>
         </div>
         <% } %>
+        <% } %>
 
+        <% if (!isPhysical) { %>
         <p class="text-muted">
           If your rank has not appeared within a few minutes of joining the server,
           please contact staff with your Minecraft username and transaction details.
         </p>
+        <% } else { %>
+        <p class="text-muted">
+          If you have any questions about your order, please contact staff with your
+          email address and transaction details.
+        </p>
+        <% } %>
 
         <div class="d-flex gap-2 flex-wrap">
           <a href="/webstore" class="btn btn-primary">Back to Webstore</a>

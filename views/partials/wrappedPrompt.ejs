@@ -133,18 +133,61 @@
       if (readDismissed(mKey)) {
         modal.style.display = "none";
       } else {
-        function closeModal() {
-          modal.style.display = "none";
-          writeDismissed(mKey);
-        }
         var mx = modal.querySelector(".cfcWrappedModal-x");
         var later = modal.querySelector(".cfcWrappedModal-later");
+
+        // Behave like a modal dialog for keyboard and screen reader users:
+        // the rest of the page cannot be reached with Tab while it is open,
+        // focus starts on Close, Escape closes it, and Tab stays inside.
+        var inerted = [];
+        var closed = false;
+        // This script runs while the page is still loading, before the
+        // content and footer below it exist, so wait for the whole page.
+        function trapPage() {
+          if (closed) return;
+          var topLevel = modal;
+          while (topLevel.parentElement && topLevel.parentElement !== document.body) topLevel = topLevel.parentElement;
+          inerted = Array.prototype.filter.call(document.body.children, function (el) {
+            return el !== topLevel && el.tagName !== "SCRIPT" && !el.inert;
+          });
+          inerted.forEach(function (el) { el.inert = true; });
+          if (mx) mx.focus();
+        }
+
+        function closeModal() {
+          closed = true;
+          modal.style.display = "none";
+          writeDismissed(mKey);
+          inerted.forEach(function (el) { el.inert = false; });
+          inerted = [];
+          document.removeEventListener("keydown", onKeydown);
+          var main = document.getElementById("main-content");
+          if (main) main.focus();
+        }
+
+        function onKeydown(e) {
+          if (e.key === "Escape") { e.preventDefault(); closeModal(); return; }
+          if (e.key !== "Tab") return;
+          var focusables = Array.prototype.slice.call(
+            modal.querySelectorAll("a[href], button:not([disabled])")
+          );
+          if (!focusables.length) return;
+          var first = focusables[0];
+          var last = focusables[focusables.length - 1];
+          if (!modal.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+          else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+        document.addEventListener("keydown", onKeydown);
+
         if (mx) mx.addEventListener("click", closeModal);
         if (later) later.addEventListener("click", closeModal);
         // Click on the dim backdrop (outside the card) closes it too.
         modal.addEventListener("click", function (e) {
           if (e.target === modal) closeModal();
         });
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", trapPage);
+        else trapPage();
       }
     }
   })();

@@ -10,8 +10,15 @@ import { processDueAnnouncements } from "../services/eventAnnouncementService.js
 const require = createRequire(import.meta.url);
 const features = require("../lib/config/features.cjs");
 
+// A run under Discord rate limits can outlast the one-minute interval. Rows
+// are only marked sent after they post, so an overlapping run would select
+// and post the same pending announcements again.
+let running = false;
+
 const eventAnnouncementTask = cron.schedule("*/1 * * * *", async () => {
   if (!features.events) return;
+  if (running) return;
+  running = true;
   try {
     const results = await processDueAnnouncements();
     if (results.sent > 0 || results.failed > 0) {
@@ -19,6 +26,8 @@ const eventAnnouncementTask = cron.schedule("*/1 * * * *", async () => {
     }
   } catch (error) {
     console.error("[EventAnnouncementCron] Error:", error);
+  } finally {
+    running = false;
   }
 });
 

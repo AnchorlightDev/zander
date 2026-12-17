@@ -36,17 +36,20 @@ import {
   isPhysicalItem,
   quotePhysicalShipping,
   countUserItemPurchases,
+  getPurchaseBySessionId,
 } from "../controllers/webstoreController.js";
 import { isPrintifyConfigured, PrintifyError } from "../lib/printify/client.mjs";
 import { getAllCategories } from "../controllers/webstoreCategoryController.js";
 import { UserGetter } from "../controllers/userController.js";
-import { getAllItemSettings } from "../controllers/webstoreItemSettingsController.js";
+import { getAllItemSettings, getAllItemRankAccess } from "../controllers/webstoreItemSettingsController.js";
 import { getRankCatalogForPublicPage } from "../controllers/rankCatalogController.js";
 import {
   applyItemSettings,
   groupByCategory,
   isPubliclyVisible,
+  viewerMeetsRankRequirement,
 } from "../lib/webstore/catalogVisibility.mjs";
+import { viewerRankSlugs } from "../lib/eventAccess.js";
 import { describeSubscription } from "../lib/webstore/subscriptionView.mjs";
 import {
   buildGraph,
@@ -85,6 +88,26 @@ function parseLocale(req) {
 /** Validate a Minecraft username: 1-16 alphanumeric / underscore characters. */
 function isValidMinecraftUsername(name) {
   return typeof name === "string" && /^[A-Za-z0-9_]{1,16}$/.test(name);
+}
+
+function subscriptionBadge(item) {
+  if (item.purchaseType !== "subscription") return "One-time";
+  const count = item.subscriptionIntervalCount || 1;
+  const interval = item.subscriptionInterval || "month";
+  if (interval === "month" && count === 1) return "Monthly";
+  if (interval === "month" && count === 6) return "6 Months";
+  if (interval === "year" && count === 1) return "Yearly";
+  return `${count} ${interval}`;
+}
+
+function intervalSuffix(item) {
+  if (item.purchaseType !== "subscription") return "";
+  const count = item.subscriptionIntervalCount || 1;
+  const interval = item.subscriptionInterval || "month";
+  if (interval === "month" && count === 1) return "/ mo";
+  if (interval === "month" && count === 6) return "/ 6 mo";
+  if (interval === "year" && count === 1) return "/ yr";
+  return `/ ${count} ${interval}`;
 }
 
 /**
@@ -177,18 +200,20 @@ export default function webstoreRoutes(app, config, features) {
         console.warn("[webstore] Stripe category sync skipped:", err.message)
       );
 
-      const [settings, categories, catalog] = await Promise.all([
+      const [settings, categories, catalog, rankAccessMap] = await Promise.all([
         getAllItemSettings().catch(() => []),
         getAllCategories().catch(() => []),
         getRankCatalogForPublicPage(preferredCurrency).catch((err) => {
           console.warn("[webstore] rank catalog overlay skipped:", err.message);
           return [];
         }),
+        getAllItemRankAccess().catch(() => new Map()),
       ]);
       rankCategories = catalog;
       const perkOverlay = buildPerkOverlay(rankCategories);
+      const viewerRanks = viewerRankSlugs(req);
 
-      const decorated = applyItemSettings(rawItems, settings, categories).map((item) => {
+      const decorated = applyItemSettings(rawItems, settings, categories, rankAccessMap).map((item) => {
         const overlay = perkOverlay.get(String(item.stripePriceId));
         // A webstore category assignment (webstoreItemSettings) wins; otherwise
         // fall back to the category the rank was filed under in the catalog, so
@@ -199,7 +224,8 @@ export default function webstoreRoutes(app, config, features) {
           ...item,
           priceDisplay: formatPrice(item.priceCents, item.currency, locale),
           purchaseLabel: item.purchaseType === "subscription" ? "Subscribe" : "Buy Now",
-          badgeLabel: item.purchaseType === "subscription" ? "Monthly" : "One-time",
+          badgeLabel: subscriptionBadge(item),
+          intervalSuffix: intervalSuffix(item),
           // Rich perk breakdown from the rank catalog, when this product is one.
           perks: overlay?.perks || [],
           // Stripe stays the source of truth for name and price; the curated
@@ -217,7 +243,84 @@ export default function webstoreRoutes(app, config, features) {
         };
       });
 
-      categoryGroups = groupByCategory(decorated, { publicOnly: true });
+      // Merge items sharing a variant_group into one card with a variants array.
+      // Sort by sortOrder first so the lowest-ordered variant becomes the card.
+      const sortedForVariants = [...decorated].sort(
+        (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.displayName.localeCompare(b.displayName)
+      );
+      const variantGrouped = [];
+      const variantMap = new Map();
+      for (const item of sortedForVariants) {
+        if (item.visible === false) continue;
+        if (item.variantGroup) {
+          const existing = variantMap.get(item.variantGroup);
+          if (existing) {
+            existing.variants.push({
+              slug: item.slug,
+              stripePriceId: item.stripePriceId,
+              label: item.variantLabel || item.displayName,
+              priceCents: item.priceCents,
+              priceDisplay: item.priceDisplay,
+              intervalSuffix: item.intervalSuffix,
+              purchaseType: item.purchaseType,
+              sortOrder: item.sortOrder || 0,
+              imageUrl: item.imageUrl,
+              images: item.images,
+            });
+            // Merge images from all variants into the parent
+            if (item.images && item.images.length) {
+              existing.images = [...(existing.images || []), ...item.images];
+            }
+            continue;
+          }
+          const grouped = {
+            ...item,
+            variants: [{
+              slug: item.slug,
+              stripePriceId: item.stripePriceId,
+              label: item.variantLabel || item.displayName,
+              priceCents: item.priceCents,
+              priceDisplay: item.priceDisplay,
+              intervalSuffix: item.intervalSuffix,
+              purchaseType: item.purchaseType,
+              sortOrder: item.sortOrder || 0,
+              imageUrl: item.imageUrl,
+              images: item.images,
+            }],
+          };
+          variantMap.set(item.variantGroup, grouped);
+          variantGrouped.push(grouped);
+        } else {
+          variantGrouped.push({ ...item, variants: null });
+        }
+      }
+      // Sort variants within each group by sortOrder, then pick the default.
+      for (const item of variantGrouped) {
+        if (item.variants) {
+          item.variants.sort((a, b) => a.sortOrder - b.sortOrder);
+          // Prefer the one-time (permanent) variant as the default selection.
+          const oneTimeIdx = item.variants.findIndex(v => v.purchaseType !== "subscription");
+          const defIdx = oneTimeIdx >= 0 ? oneTimeIdx : 0;
+          item.defaultVariantIndex = defIdx;
+          const def = item.variants[defIdx];
+          item.slug = def.slug;
+          item.stripePriceId = def.stripePriceId;
+          item.priceDisplay = def.priceDisplay;
+          item.intervalSuffix = def.intervalSuffix;
+          item.purchaseType = def.purchaseType;
+          item.badgeLabel = subscriptionBadge({ purchaseType: def.purchaseType, subscriptionInterval: null, subscriptionIntervalCount: null });
+          item.purchaseLabel = def.purchaseType === "subscription" ? "Subscribe" : "Buy Now";
+        }
+      }
+
+      categoryGroups = groupByCategory(variantGrouped, { publicOnly: true })
+        .map((g) => ({
+          ...g,
+          packages: g.packages.filter((p) =>
+            viewerMeetsRankRequirement(p.requiredRanks, viewerRanks)
+          ),
+        }))
+        .filter((g) => g.packages.length > 0);
       // Until somebody actually assigns a category, the page stays the flat
       // list it has always been rather than growing an "Uncategorised" heading.
       useCategories = categoryGroups.some((g) => g.id !== null);
@@ -288,10 +391,16 @@ export default function webstoreRoutes(app, config, features) {
 
     // Respect the storefront's own visibility rules (same as checkout).
     try {
-      const [settings, categories] = await Promise.all([getAllItemSettings(), getAllCategories()]);
-      const [decorated] = applyItemSettings([item], settings, categories);
+      const [settings, categories, rankAccessMap] = await Promise.all([
+        getAllItemSettings(), getAllCategories(), getAllItemRankAccess().catch(() => new Map()),
+      ]);
+      const [decorated] = applyItemSettings([item], settings, categories, rankAccessMap);
       if (!isPubliclyVisible(decorated)) {
         setBannerCookie("warning", "That item is no longer available.", res);
+        return res.redirect("/webstore");
+      }
+      if (!viewerMeetsRankRequirement(decorated.requiredRanks, viewerRankSlugs(req))) {
+        setBannerCookie("warning", "That item is not available to your rank.", res);
         return res.redirect("/webstore");
       }
     } catch (err) {
@@ -314,7 +423,7 @@ export default function webstoreRoutes(app, config, features) {
       item,
       priceLabel: formatPrice(item.priceCents, item.currency),
       prefill: {
-        name: req.session.user?.username || "",
+        name: "",
         email: req.session.user?.email || "",
       },
     });
@@ -368,27 +477,39 @@ export default function webstoreRoutes(app, config, features) {
     // hidden items -- so the storefront has to refuse them itself. Without this
     // a hidden product is still purchasable by posting its slug.
     try {
-      const [settings, categories] = await Promise.all([
+      const [settings, categories, rankAccessMap] = await Promise.all([
         getAllItemSettings(),
         getAllCategories(),
+        getAllItemRankAccess().catch(() => new Map()),
       ]);
-      const [decorated] = applyItemSettings([item], settings, categories);
+      const [decorated] = applyItemSettings([item], settings, categories, rankAccessMap);
       if (!isPubliclyVisible(decorated)) {
         console.log(`[webstore] checkout refused for hidden item | user=${req.session.user.userId} itemSlug=${itemSlug}`);
         setBannerCookie("warning", "That item is no longer available.", res);
         return res.redirect("/webstore");
       }
+      if (!viewerMeetsRankRequirement(decorated.requiredRanks, viewerRankSlugs(req))) {
+        console.log(`[webstore] checkout refused for rank-restricted item | user=${req.session.user.userId} itemSlug=${itemSlug}`);
+        setBannerCookie("warning", "That item is not available to your rank.", res);
+        return res.redirect("/webstore");
+      }
     } catch (err) {
-      // A settings lookup failure must not block a legitimate purchase; the
-      // item was already resolved and is assumed visible, as it was before
-      // this table existed.
       console.error("[webstore] visibility check failed, allowing checkout:", err.message);
     }
 
     // --- Per-account purchase limit (applies to every fulfilment path) ---
     if (item.purchaseLimit) {
       try {
-        const already = await countUserItemPurchases(req.session.user.userId, item.slug);
+        // When a purchase_limit_group is set, count purchases across all items
+        // in the group (e.g. variant colours that share one limit).
+        let slugsToCount = item.slug;
+        if (item.purchaseLimitGroup) {
+          const allItems = await getWebstoreItems();
+          slugsToCount = allItems
+            .filter((i) => i.purchaseLimitGroup === item.purchaseLimitGroup)
+            .map((i) => i.slug);
+        }
+        const already = await countUserItemPurchases(req.session.user.userId, slugsToCount);
         if (already >= item.purchaseLimit) {
           console.log(`[webstore] checkout refused, per-account limit reached | user=${req.session.user.userId} item=${item.slug} limit=${item.purchaseLimit} owned=${already}`);
           setBannerCookie(
@@ -428,6 +549,8 @@ export default function webstoreRoutes(app, config, features) {
       // incomplete one → send them to the address form for this item.
       const required = [address.name, address.address1, address.city, address.zip, address.country, address.email];
       if (required.some((v) => !v)) {
+        const missing = ["name", "address1", "city", "zip", "country", "email"].filter((_, i) => !required[i]);
+        console.log(`[webstore] physical checkout: missing address fields [${missing.join(", ")}] | item=${item.slug}`);
         return res.redirect(`/webstore/ship?item=${encodeURIComponent(item.slug)}`);
       }
 
@@ -648,6 +771,14 @@ export default function webstoreRoutes(app, config, features) {
     const sessionId = req.query?.session_id || "unknown";
     console.log(`[webstore] thank-you page visited | user=${req.session.user.userId} sessionId=${sessionId}`);
 
+    let isPhysical = false;
+    try {
+      const purchase = sessionId !== "unknown" ? await getPurchaseBySessionId(sessionId) : null;
+      isPhysical = purchase?.fulfillmentType === "printify";
+    } catch (err) {
+      console.error("[webstore] thank-you: failed to look up purchase:", err.message);
+    }
+
     return res.view("modules/webstore/thank-you", {
       pageTitle: "Thank You",
       pageDescription: "Your purchase is being processed.",
@@ -656,6 +787,7 @@ export default function webstoreRoutes(app, config, features) {
       features,
       globalImage: await getGlobalImage(),
       announcementWeb: await getWebAnnouncement(),
+      isPhysical,
       // discord_role perks are deferred until the recipient links Discord;
       // linking re-drives them (retryDeferredDiscordRoles), so prompt here.
       discordLinked: Boolean(req.session.user.discordID),

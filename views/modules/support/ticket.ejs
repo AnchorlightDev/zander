@@ -248,7 +248,7 @@
                             <div class="form-group">
                                 <label for="userIdentifier">Username or user ID</label>
                                 <input type="hidden" id="userIdInput" name="userId" value="">
-                                <input type="text" class="form-control" id="userIdentifier" name="userIdentifier" placeholder="Search by username or paste user ID" autocomplete="off">
+                                <input type="text" class="form-control" id="userIdentifier" name="userIdentifier" placeholder="Search by username or paste user ID" autocomplete="off" data-autocomplete-results="#userSuggestions">
                                 <div id="userSuggestions" class="list-group mt-2"></div>
                             </div>
                         </div>
@@ -496,5 +496,6 @@
         }
     });
 </script>
+<script src="/js/userAutocomplete.js"></script>
 
 <%- include('../../modules/footer.ejs') %>

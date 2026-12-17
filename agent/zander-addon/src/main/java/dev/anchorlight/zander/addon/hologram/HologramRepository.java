@@ -40,17 +40,14 @@ public final class HologramRepository {
             try {
                 ConfigurationSection entry = section.getConfigurationSection(name);
                 if (entry == null) continue;
-                String worldName = entry.getString("world");
-                World world = worldName == null ? null : Bukkit.getWorld(worldName);
-                String group = entry.getString("group", "default");
-                if (world == null || group.isBlank()) {
-                    logger.warning("Skipping hologram '" + name + "': missing world or group");
+                PlacedHologram hologram = parse(name, entry);
+                if (hologram == null) {
+                    logger.warning("Skipping hologram '" + name + "': missing world or group"
+                            + " (it is retried when its world loads)");
                     unparsed.put(name, entry);
                     continue;
                 }
-                Location location = new Location(world, entry.getDouble("x"), entry.getDouble("y"),
-                        entry.getDouble("z"), (float) entry.getDouble("yaw"), (float) entry.getDouble("pitch"));
-                result.put(name.toLowerCase(java.util.Locale.ROOT), new PlacedHologram(name, group, location));
+                result.put(name.toLowerCase(java.util.Locale.ROOT), hologram);
             } catch (RuntimeException e) {
                 logger.warning("Skipping malformed hologram '" + name + "': " + e.getMessage());
                 ConfigurationSection raw = section.getConfigurationSection(name);
@@ -60,6 +57,40 @@ public final class HologramRepository {
         if (!file.exists() && !result.isEmpty()) {
             save(result.values());
             logger.info("Migrated " + result.size() + " hologram placement(s) from zander-hub to zander-addon.");
+        }
+        return result;
+    }
+
+    /// The hologram an entry describes, or null when its world is not loaded or its group is blank.
+    private static PlacedHologram parse(String name, ConfigurationSection entry) {
+        String worldName = entry.getString("world");
+        World world = worldName == null ? null : Bukkit.getWorld(worldName);
+        String group = entry.getString("group", "default");
+        if (world == null || group.isBlank()) return null;
+        Location location = new Location(world, entry.getDouble("x"), entry.getDouble("y"),
+                entry.getDouble("z"), (float) entry.getDouble("yaw"), (float) entry.getDouble("pitch"));
+        return new PlacedHologram(name, group, worldName, location);
+    }
+
+    /**
+     * Parses the entries load() set aside because {@code world} was not loaded yet (Multiverse and
+     * similar plugins load worlds after this plugin enables). Returned holograms are no longer kept
+     * as raw sections, keyed by lower-case name like load().
+     */
+    public Map<String, PlacedHologram> loadPendingFor(World world) {
+        Map<String, PlacedHologram> result = new LinkedHashMap<>();
+        java.util.Iterator<Map.Entry<String, ConfigurationSection>> it = unparsed.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, ConfigurationSection> pending = it.next();
+            if (!world.getName().equals(pending.getValue().getString("world"))) continue;
+            try {
+                PlacedHologram hologram = parse(pending.getKey(), pending.getValue());
+                if (hologram == null) continue;
+                result.put(pending.getKey().toLowerCase(java.util.Locale.ROOT), hologram);
+                it.remove();
+            } catch (RuntimeException e) {
+                logger.warning("Skipping malformed hologram '" + pending.getKey() + "': " + e.getMessage());
+            }
         }
         return result;
     }
@@ -76,7 +107,8 @@ public final class HologramRepository {
             Location location = hologram.location();
             String key = "holograms." + hologram.name();
             yaml.set(key + ".group", hologram.group());
-            yaml.set(key + ".world", location.getWorld().getName());
+            // Not location.getWorld(): it throws once the world unloads.
+            yaml.set(key + ".world", hologram.worldName());
             yaml.set(key + ".x", location.getX());
             yaml.set(key + ".y", location.getY());
             yaml.set(key + ".z", location.getZ());
