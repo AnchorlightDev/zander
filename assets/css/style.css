@@ -4101,6 +4101,17 @@ summary:focus-visible,
 
 /* ── Webstore ── */
 
+.ws-category-tabs {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ws-category-tabs::-webkit-scrollbar {
+  display: none;
+}
+.ws-category-tabs .nav-link {
+  white-space: nowrap;
+}
+
 .ws-category-section + .ws-category-section {
   margin-top: 2.5rem;
 }
