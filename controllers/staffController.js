@@ -1,6 +1,5 @@
 import { hashEmail } from "../api/common.js";
-import db from "./databaseController.js";
-import { luckpermsDb } from "./databaseController.js";
+import db, { luckpermsDb } from "./databaseController.js";
 
 /**
  * Generates a profile picture URL based on user data.

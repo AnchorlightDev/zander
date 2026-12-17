@@ -1,7 +1,7 @@
 import cron from "node-cron";
 import db from "../controllers/databaseController.js";
 
-var userCodeExpiryTask = cron.schedule("5 * * * *", () => {
+const userCodeExpiryTask = cron.schedule("5 * * * *", () => {
   try {
     db.query(
       `DELETE FROM userVerifyLink WHERE codeExpiry <= NOW() - INTERVAL 5 MINUTE;`,

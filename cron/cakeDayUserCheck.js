@@ -8,7 +8,7 @@ const config = require("../lib/config/config.cjs");
 import moment from "moment";
 import { sendWebhookMessage } from "../lib/discord/webhooks.mjs";
 
-var cakeDayUserCheckTask = cron.schedule("0 7 * * *", async () => {
+const cakeDayUserCheckTask = cron.schedule("0 7 * * *", async () => {
   console.log("[CakeDayUserCheck] Running daily cake day check...");
   try {
     const results = await new Promise((resolve, reject) => {

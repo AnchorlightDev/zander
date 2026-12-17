@@ -17,8 +17,8 @@ import { getWebAnnouncement } from "../controllers/announcementController.js";
     @param res Passing through res.
     @param lang Passing through lang.
 */
-export function isFeatureEnabled(isFeatureEnabled, res, lang) {
-  if (isFeatureEnabled) return true;
+export function isFeatureEnabled(enabled, res, lang) {
+  if (enabled) return true;
 
   res.send({
     success: false,
@@ -103,8 +103,7 @@ export async function isFeatureWebRouteEnabled(app, isFeatureEnabled, req, res, 
     @param req Passing through req
 */
 export function isLoggedIn(req) {
-  if (req.session.user) return true;
-  else return false;
+  return !!req.session.user;
 }
 
 /*
@@ -288,7 +287,7 @@ export function getJumboVideo() {
 }
 
 /*
-    Sets two cookies (alertType and alertContent) with specified values and an expiration time of one second.
+    Sets two cookies (alertType and alertContent) with specified values and a 2-second expiry.
     These cookies are set on the root path and are returned by the function.
 
     @param alertType The alert content type and colour according to https://getbootstrap.com/docs/4.0/components/alerts/#examples
@@ -297,7 +296,7 @@ export function getJumboVideo() {
 */
 export function setBannerCookie(alertType, alertContent, res) {
   try {
-    var expiryTime = new Date();
+    const expiryTime = new Date();
     expiryTime.setSeconds(expiryTime.getSeconds() + 2);
 
     res.setCookie("alertType", alertType, {
@@ -322,15 +321,8 @@ export function setBannerCookie(alertType, alertContent, res) {
 
     @param email The email address to hash.
 */
-export async function hashEmail(email) {
-  // Create a new MD5 hash object
-  const md5Hash = crypto.createHash("md5");
-
-  // Update the hash object with the email address
-  md5Hash.update(email);
-
-  // Get the hexadecimal representation of the hash and return it
-  return md5Hash.digest("hex");
+export function hashEmail(email) {
+  return crypto.createHash("md5").update(email).digest("hex");
 }
 
 /*
@@ -368,17 +360,15 @@ export async function generateLog(
     @param string The string of text to expand.
     @param filter The filter config containing character aliases.
 */
-export async function expandString(string, filter) {
-  var regexString = "";
-  for (var i = 0; i < string.length; i++) {
-    // If the character does not have any aliases then just
-    // use the character. Note, this is a regex character.
-    if (string[i] in filter.alias)
-      regexString += "[" + filter.alias[string[i]] + "]";
-    else regexString += string[i];
+export function expandString(word, filter) {
+  let pattern = "";
+  for (let i = 0; i < word.length; i++) {
+    if (word[i] in filter.alias)
+      pattern += "[" + filter.alias[word[i]] + "]";
+    else pattern += word[i];
   }
-  regexString = regexString.replace(".", "\\.");
-  return regexString;
+  pattern = pattern.replace(".", "\\.");
+  return pattern;
 }
 
 /*

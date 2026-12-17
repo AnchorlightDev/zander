@@ -5,8 +5,7 @@
  * Covers: transactions (income/expense), budget, and categories.
  */
 
-import { prisma } from "./databaseController.js";
-import db from "./databaseController.js";
+import db, { prisma } from "./databaseController.js";
 import { getWebstoreRevenueByCurrency } from "./webstoreController.js";
 import { hasPermission as checkNode } from "../lib/discord/permissions.mjs";
 import { budgetItemAppliesToMonth, hasHistoryBefore } from "../lib/finance/budgetPeriod.mjs";

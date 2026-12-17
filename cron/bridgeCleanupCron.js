@@ -5,7 +5,7 @@ import db from "../controllers/databaseController.js";
 // Tasks stuck in 'processing' for more than 10 minutes are assumed to have been
 // lost (addon crashed or never reported back) and are returned to 'pending' so
 // they will be re-claimed on the next poll cycle.
-var bridgeResetTask = cron.schedule("*/15 * * * *", () => {
+const bridgeResetTask = cron.schedule("*/15 * * * *", () => {
   db.query(
     `UPDATE executorTasks
      SET status = 'pending', executedBy = NULL, result = NULL, processedAt = NULL, updatedAt = NOW()
@@ -19,7 +19,7 @@ var bridgeResetTask = cron.schedule("*/15 * * * *", () => {
 });
 
 // Daily cleanup at 00:05 — purge old completed/failed records.
-var bridgeCleanupTask = cron.schedule("5 0 * * *", () => {
+const bridgeCleanupTask = cron.schedule("5 0 * * *", () => {
   try {
     db.query(
       `DELETE FROM executorTasks WHERE status IN ('completed', 'failed') AND updatedAt <= NOW() - INTERVAL 7 DAY`,
