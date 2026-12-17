@@ -251,6 +251,7 @@ export default function webstoreRoutes(app, config, features) {
       const variantGrouped = [];
       const variantMap = new Map();
       for (const item of sortedForVariants) {
+        if (item.visible === false) continue;
         if (item.variantGroup) {
           const existing = variantMap.get(item.variantGroup);
           if (existing) {
