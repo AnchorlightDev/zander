@@ -1,5 +1,48 @@
 # Changelog
 
+## 2.4.0
+
+### Upgrading from 2.3.0
+
+Read these before deploying.
+
+- **6 database migrations** (`0095`-`0100`) run on deploy via `npm run build`. `0095` adds a per-client rate limit column to API clients. `0098` adds forum time poll tables. `0099` adds availability windows to webstore item settings. `0100` adds rank-restricted webstore products. Take a database backup first.
+- **API rate limiting defaults to observe mode.** Per-client limits and failed-auth throttling are active but only logged until `apiRateLimit.enforce` is turned on in site settings.
+
+### New
+
+- **Webstore: rank billing variants.** Each rank can have Monthly, 6 Months, 12 Months and Permanent billing options, selectable from a dropdown on the store card. The permanent (one-time) variant is selected by default.
+- **Webstore: variant groups.** Products that share a `variant_group` Stripe metadata key merge into one card with a dropdown selector. Purchase limits can be shared across variants via `purchase_limit_group`.
+- **Webstore: category tabs.** When products span multiple categories, pill tabs appear above the store to filter by category.
+- **Webstore: countdown timers.** Products with an end date show a live countdown on their card.
+- **Webstore: order emails.** Buyers receive an order confirmation email, and for physical items, shipping and delivery notification emails via the Printify webhook.
+- **Webstore: address autocomplete.** The shipping form suggests addresses via OpenStreetMap Nominatim as the buyer types.
+- **Webstore: rank-restricted products.** A product can require the buyer to hold a specific rank before it appears in the store.
+- **Events: iCal export and calendar feed.** Each event has an "Add to Calendar" download, and the events page offers a subscribable `.ics` feed URL.
+- **Forums: time polls.** A discussion can include a time poll (availability / scheduling poll) with configurable slot size, daily window and closing date. Poll results show on a timeline grid. Time polls are exposed over MCP.
+- **API rate limiting.** Each API client has a per-minute request limit (configurable per client or site-wide), with an observe mode that logs before enforcing. Failed API key attempts are throttled per IP before any database lookup.
+- **API key scope editing.** Scopes on an existing API client can be changed from the dashboard instead of creating a new key.
+- **Announcements: customisable website banners** with theme, icon, heading, button text and colours.
+- **Keyboard navigation.** Tab-focusable controls and keyboard shortcuts across the public site and dashboard.
+- **MCP tools:** forms, audit log search, resources, player reports, forum post editing, scheduler enhancements, and forum polls and time polls.
+
+### Changed
+
+- **Webstore product cards reworked for mobile.** Cards use a side-by-side layout on phones; rank cards stack the image above the content.
+- **Webstore command enqueue** is wrapped in a transaction so a Stripe retry cannot double-grant or leave commands half-delivered.
+
+### Fixed
+
+- **Webstore: hidden variants no longer appear** in variant group dropdowns.
+- **Webstore: variant dropdown** sorts by sort order instead of alphabetically.
+- **Webstore: Stripe description** no longer shows "undefined" on payments; the shipping form no longer prefills the Minecraft username as the name.
+- **Webstore: Printify webhook** handles validation errors and empty payloads without crashing.
+- **MCP announcement create** cascades top-level `startDate`/`endDate` to all platforms.
+- **Form CSV export** no longer crashes, and profile pages handle missing avatars.
+- **Moved forum discussions** get a free slug in the target category instead of colliding.
+- **Cron error handling** improved so one failing job does not block others.
+- **Event race conditions** and forum null-author bypass resolved.
+
 ## 2.3.0
 
 ### Upgrading from 2.2.0
@@ -15,7 +58,8 @@ Read these before deploying.
 - **Permission changes:**
   - `zander.web.holograms` is removed; holograms are part of announcements (`zander.web.announcements`). `/dashboard/holograms` redirects there.
   - `zander.web.scheduler` now covers every scheduler action, including commands.
-  - New: `zander.web.server.access`.
+  - New: `zander.web.server.access`, `zander.web.webstore.manage`, `zander.web.reports.manage`.
+  - `zander.forums.moderate`, `zander.forums.discussion.lock`, `zander.forums.discussion.sticky` and `zander.forums.discussion.archive` are now enforced in MCP forum tools (they were already needed on the website).
   - Regenerate the docs site's permission tables with `node scripts/permissionsTable.mjs`.
 - **New modules start switched off:** Forum ↔ Discord bridge and the Claude connector (MCP). Turn them on at **Dashboard → Modules** if wanted.
 - **Servers need a Velocity name** (Dashboard → Servers) for server access and per-server tips to list them.
@@ -32,15 +76,26 @@ Read these before deploying.
 - **Anonymous gifting** in the webstore. The recipient sees "Anonymous" instead of the buyer's name.
 - **Webstore categories sync from Stripe**, and products can be shown or hidden on a schedule.
 - **Claude connector (MCP).** Staff can connect Claude to Zander, with tools limited by their permissions. Off by default. Tools cover a wide surface, each gated by the same module switch and permission node as the dashboard:
-  - Forums: list categories and discussions, read a discussion, start one, reply, lock/pin/archive, move, delete (`zander.web.forums`).
+  - Forums: list categories and discussions, read a discussion, start one (as a draft or published), reply, edit posts, lock/pin/archive, move, schedule changes, publish drafts, read polls and time polls, delete (`zander.web.forums`, `zander.forums.moderate`).
+  - Events: list, read, create, update, approve, publish (one-step from draft), schedule publication, create a series, bulk-update (`zander.web.events.edit`, `zander.web.events.review`).
+  - Announcements: create (multi-platform including Discord), update, delete, with idempotency keys and banner styling (`zander.web.announcements`).
+  - Discord: list channels, post a message or embed immediately (`zander.web.announcements` or `zander.web.scheduler`).
   - Members: search and look up members; reveal a login email with `zander.web.users.email` (`zander.web.users`).
+  - Ranks and permissions: list ranks, see a member's, assign, remove; find who holds a permission node in LuckPerms (`zander.web.rank`).
   - Servers: list servers and ranks, see who may join, grant/revoke a player, change rank access (`zander.web.server`, `zander.web.server.access`).
   - Finance: account balances and transactions, read-only (`zander.web.finance`).
-  - Webstore: products, recent purchases, a member's purchases, read-only (`zander.web.webstore`).
+  - Webstore: list products, get details, create and edit products (Stripe + settings), manage grant/revoke commands, Printify integration, recent purchases, member purchase history (`zander.web.webstore`, `zander.web.webstore.manage`).
+  - Scheduler: list jobs and runs, create, update, enable/disable, preview actions, add/remove individual actions (`zander.web.scheduler`).
+  - Forms: list forms, read submissions, approve or deny a submission (`zander.web.forms`).
+  - Audit log: search and filter the staff audit log (`zander.web.logs`).
+  - Resources: list, read, suggest, vote on, approve or reject community resource suggestions (`zander.web.resources`, `zander.web.resources.review`).
+  - Reports: list player reports by status, resolve, dismiss or reopen with staff channel notification (`zander.web.reports`, `zander.web.reports.manage`).
   - Command bridge: queue a console command or a saved routine, read the queue (`zander.web.bridge`).
   - Badges: list, see a member's, assign, remove (`zander.web.badges`).
-  - Support: change a ticket's status (`zander.web.tickets`).
-  - Punishments: list web punishments (`zander.web.punishment.view`).
+  - Support: list and read tickets, reply, change status (`zander.web.tickets`).
+  - Punishments: list web and in-game punishments, issue web punishments (`zander.web.punishment.view`, `zander.web.punishments`).
+  - Image uploads: upload a base64 image to Cloudinary for use in events, announcements, etc.
+  - Idempotency keys on create tools prevent accidental duplicates.
 - **Cloudflare Turnstile** protects the contact form when keys are set.
 - **Email through Microsoft Graph.** Send site email from a Microsoft 365 mailbox (including shared mailboxes) using an app registration, without SMTP AUTH.
 - **Seasonal hub snow.** The hub world snows through December; snow layers and ice never form, and each chunk returns to its original biome afterwards.
