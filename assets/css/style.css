@@ -4101,6 +4101,10 @@ summary:focus-visible,
 
 /* ── Webstore ── */
 
+.ws-category-section + .ws-category-section {
+  margin-top: 2.5rem;
+}
+
 .ws-category-header {
   border-bottom: 2px solid #e9ecef;
   padding-bottom: 0.5rem;
