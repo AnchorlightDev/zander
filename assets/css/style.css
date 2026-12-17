@@ -4167,15 +4167,19 @@ summary:focus-visible,
 }
 
 @media (max-width: 767.98px) {
-  .ws-card-has-media .ws-card-layout {
+  .ws-card-has-media:not(.ws-card-rank) .ws-card-layout {
     flex-direction: row;
   }
 
-  .ws-card-has-media .ws-card-media {
+  .ws-card-has-media:not(.ws-card-rank) .ws-card-media {
     height: auto;
     width: 100px;
     min-height: 100px;
     flex-shrink: 0;
+  }
+
+  .ws-card-rank .ws-card-media {
+    height: 120px;
   }
 
   .ws-card-body {
@@ -4196,7 +4200,7 @@ summary:focus-visible,
 }
 
 @media (max-width: 480px) {
-  .ws-card-has-media .ws-card-media {
+  .ws-card-has-media:not(.ws-card-rank) .ws-card-media {
     width: 80px;
     min-height: 80px;
   }
