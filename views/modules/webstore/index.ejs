@@ -167,7 +167,7 @@
                             data-price="<%= v.priceDisplay %>"
                             data-suffix="<%= v.intervalSuffix || '' %>"
                             data-type="<%= v.purchaseType || 'one_time' %>"
-                            <%= vi === 0 ? 'selected' : '' %>><%= v.label %> - <%= v.priceDisplay %><%= v.intervalSuffix ? ' ' + v.intervalSuffix : '' %></option>
+                            <%= vi === (item.defaultVariantIndex || 0) ? 'selected' : '' %>><%= v.label %> - <%= v.priceDisplay %><%= v.intervalSuffix ? ' ' + v.intervalSuffix : '' %></option>
                         <% }) %>
                       </select>
                     </div>

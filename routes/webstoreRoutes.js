@@ -293,10 +293,22 @@ export default function webstoreRoutes(app, config, features) {
           variantGrouped.push({ ...item, variants: null });
         }
       }
-      // Sort variants within each group by sortOrder.
+      // Sort variants within each group by sortOrder, then pick the default.
       for (const item of variantGrouped) {
         if (item.variants) {
           item.variants.sort((a, b) => a.sortOrder - b.sortOrder);
+          // Prefer the one-time (permanent) variant as the default selection.
+          const oneTimeIdx = item.variants.findIndex(v => v.purchaseType !== "subscription");
+          const defIdx = oneTimeIdx >= 0 ? oneTimeIdx : 0;
+          item.defaultVariantIndex = defIdx;
+          const def = item.variants[defIdx];
+          item.slug = def.slug;
+          item.stripePriceId = def.stripePriceId;
+          item.priceDisplay = def.priceDisplay;
+          item.intervalSuffix = def.intervalSuffix;
+          item.purchaseType = def.purchaseType;
+          item.badgeLabel = subscriptionBadge({ purchaseType: def.purchaseType, subscriptionInterval: null, subscriptionIntervalCount: null });
+          item.purchaseLabel = def.purchaseType === "subscription" ? "Subscribe" : "Buy Now";
         }
       }
 
