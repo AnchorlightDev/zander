@@ -1816,3 +1816,41 @@ model oidcPayloads {
   @@index([uid])
   @@index([expiresAt])
 }
+
+// =============================================================================
+// Hero Media Profiles
+// =============================================================================
+
+enum heroMedia_mediaType {
+  IMAGE
+  VIDEO
+}
+
+model heroProfiles {
+  profileId  Int      @id @default(autoincrement()) @db.UnsignedInt
+  name       String   @db.VarChar(100)
+  slug       String   @unique @db.VarChar(100)
+  isDefault  Int      @default(0) @db.TinyInt
+  startMonth Int?     @db.TinyInt
+  startDay   Int?     @db.TinyInt
+  endMonth   Int?     @db.TinyInt
+  endDay     Int?     @db.TinyInt
+  createdAt  DateTime @default(now())
+
+  media      heroMedia[]
+}
+
+model heroMedia {
+  mediaId      Int                 @id @default(autoincrement()) @db.UnsignedInt
+  profileId    Int                 @db.UnsignedInt
+  mediaType    heroMedia_mediaType @default(IMAGE)
+  url          String              @db.VarChar(500)
+  cloudinaryId String?             @db.VarChar(255)
+  originalName String?             @db.VarChar(255)
+  sortOrder    Int                 @default(0)
+  createdAt    DateTime            @default(now())
+
+  profile      heroProfiles        @relation(fields: [profileId], references: [profileId], onDelete: Cascade)
+
+  @@index([profileId])
+}

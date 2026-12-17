@@ -20,11 +20,15 @@ export function isCloudinaryConfigured() {
 export async function uploadImage(buffer, { folder = "zander", resourceType = "image" } = {}) {
   if (!configured) throw new Error("Cloudinary is not configured");
 
+  const allowedFormats = resourceType === "video"
+    ? ["mp4", "webm", "mov"]
+    : ["png", "jpg", "jpeg", "gif", "webp"];
+
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       // allowed_formats makes Cloudinary reject anything that is not one of
       // these after its own sniffing, so a disguised SVG cannot be stored.
-      { folder, resource_type: resourceType, allowed_formats: ["png", "jpg", "jpeg", "gif", "webp"] },
+      { folder, resource_type: resourceType, allowed_formats: allowedFormats },
       (error, result) => {
         if (error) return reject(error);
         resolve({

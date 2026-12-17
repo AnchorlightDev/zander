@@ -373,6 +373,16 @@ export const adminPages = [
   },
   // ── Content — custom pages, menus and resources ─────────────────────────
   {
+    slug: "hero",
+    title: "Hero Profiles",
+    menuTitle: "Hero",
+    icon: "fa-solid fa-panorama",
+    capability: "zander.web.settings",
+    path: "/dashboard/hero",
+    group: "Content",
+    sortOrder: 59,
+  },
+  {
     slug: "pages",
     title: "Pages",
     menuTitle: "Pages",
