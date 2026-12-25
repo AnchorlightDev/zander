@@ -1,6 +1,7 @@
 <section class="cta-section ">
 	<div class="container">
-		<div class="position-relative hero-overlay" style="min-height: 200px; background: url(<%= globalImage %>) no-repeat 50% 50%; background-size: cover;">
+		<div class="position-relative hero-overlay" style="min-height: 200px;">
+			<%- include("../../partials/bannerSlides.ejs", { slides: bannerSlides() }) %>
 			<div class="row">
 				<div class="col-lg-3 col-md-6 col-sm-6">
 					<div class="counter-stat">

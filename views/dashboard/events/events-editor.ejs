@@ -262,14 +262,14 @@
                                 <label class="form-label fw-semibold">Banner Image</label>
                                 <input type="hidden" name="bannerUrl" id="bannerUrlInput" value="<%= ev.bannerUrl || '' %>">
                                 <div class="input-group mb-1">
-                                    <input type="file" class="form-control" id="bannerFileInput" accept="image/png,image/jpeg,image/gif,image/webp">
-                                    <button type="button" class="btn btn-outline-secondary" id="bannerUploadBtn" disabled>
-                                        <i class="fas fa-cloud-upload-alt me-1"></i>Upload
+                                    <input type="file" class="form-control" id="bannerFileInput" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload a banner image">
+                                    <button type="button" class="btn btn-outline-secondary d-none" id="bannerUploadBtn">
+                                        <i class="fas fa-rotate-right me-1"></i>Try again
                                     </button>
                                 </div>
                                 <div class="d-flex align-items-center gap-2 mb-1">
-                                    <small class="text-muted flex-grow-1">Or enter URL directly:</small>
-                                    <span id="bannerUploadStatus" class="small d-none"></span>
+                                    <small class="text-muted flex-grow-1">Uploads as soon as you choose a file. Or enter a URL directly:</small>
+                                    <span id="bannerUploadStatus" class="small d-none" role="status"></span>
                                 </div>
                                 <input type="text" inputmode="url" class="form-control form-control-sm" id="bannerUrlManual" value="<%= ev.bannerUrl || '' %>" placeholder="https://…">
                                 <small class="text-muted">
@@ -289,14 +289,14 @@
                                 <label class="form-label fw-semibold">Logo / Thumbnail</label>
                                 <input type="hidden" name="logoUrl" id="logoUrlInput" value="<%= ev.logoUrl || '' %>">
                                 <div class="input-group mb-1">
-                                    <input type="file" class="form-control" id="logoFileInput" accept="image/png,image/jpeg,image/gif,image/webp">
-                                    <button type="button" class="btn btn-outline-secondary" id="logoUploadBtn" disabled>
-                                        <i class="fas fa-cloud-upload-alt me-1"></i>Upload
+                                    <input type="file" class="form-control" id="logoFileInput" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload a logo image">
+                                    <button type="button" class="btn btn-outline-secondary d-none" id="logoUploadBtn">
+                                        <i class="fas fa-rotate-right me-1"></i>Try again
                                     </button>
                                 </div>
                                 <div class="d-flex align-items-center gap-2 mb-1">
-                                    <small class="text-muted flex-grow-1">Or enter URL directly:</small>
-                                    <span id="logoUploadStatus" class="small d-none"></span>
+                                    <small class="text-muted flex-grow-1">Uploads as soon as you choose a file. Or enter a URL directly:</small>
+                                    <span id="logoUploadStatus" class="small d-none" role="status"></span>
                                 </div>
                                 <input type="text" inputmode="url" class="form-control form-control-sm" id="logoUrlManual" value="<%= ev.logoUrl || '' %>" placeholder="https://…">
                                 <small class="text-muted">Recommended: <strong>512×512px</strong> (1:1 square). PNG with transparency preferred. Max 8 MB.</small>
@@ -570,8 +570,7 @@
                 <input type="text" class="form-control form-control-sm ann-popupButtonText" placeholder="Learn More">
             </div>
             <div class="col-12 ann-popup-group d-none">
-                <label class="form-label small">Popup Image URL</label>
-                <input type="text" inputmode="url" class="form-control form-control-sm ann-popupImageUrl" placeholder="https://…">
+                <%- include("../../partials/events/popup-image-field.ejs", { url: '' }) %>
             </div>
             <div class="col-md-3 d-flex align-items-end">
                 <div class="form-check form-switch mb-1">
@@ -593,6 +592,7 @@
 </style>
 
 <script src="/js/userAutocomplete.js"></script>
+<script src="/js/eventImageUpload.js"></script>
 <script>
 // ============================================================
 // Hosts management
@@ -823,82 +823,8 @@ function collectActions() {
 }
 
 // ============================================================
-// Image upload + preview (Cloudinary)
+// Image upload + preview (assets/js/eventImageUpload.js)
 // ============================================================
-function setupImageUpload(hiddenId, fileId, uploadBtnId, manualId, previewId, statusId, clearBtnId, folder) {
-    const hidden = document.getElementById(hiddenId);
-    const fileInput = document.getElementById(fileId);
-    const uploadBtn = document.getElementById(uploadBtnId);
-    const manual = document.getElementById(manualId);
-    const preview = document.getElementById(previewId);
-    const statusEl = document.getElementById(statusId);
-    const clearBtn = document.getElementById(clearBtnId);
-    if (!hidden || !fileInput || !uploadBtn || !manual || !preview) return;
-
-    function setUrl(url) {
-        hidden.value = url;
-        manual.value = url;
-        const img = preview.querySelector('img');
-        if (url && img) { img.src = url; preview.classList.remove('d-none'); }
-        else { preview.classList.add('d-none'); }
-    }
-
-    fileInput.addEventListener('change', () => { uploadBtn.disabled = !fileInput.files.length; });
-
-    uploadBtn.addEventListener('click', async () => {
-        const file = fileInput.files[0];
-        if (!file) return;
-        let ok = false;
-        uploadBtn.disabled = true;
-        statusEl.className = 'small text-info';
-        statusEl.textContent = 'Uploading…';
-        statusEl.classList.remove('d-none');
-        try {
-            const fd = new FormData();
-            fd.append('folder', folder);
-            fd.append('file', file);
-            const res = await fetch('/api/upload/image', {
-                method: 'POST',
-                body: fd,
-            });
-            const json = await res.json();
-            if (json.success) {
-                setUrl(json.data.url);
-                statusEl.className = 'small text-success';
-                statusEl.textContent = 'Uploaded!';
-                fileInput.value = '';
-                ok = true;
-            } else {
-                statusEl.className = 'small text-danger';
-                statusEl.textContent = json.message || 'Upload failed';
-            }
-        } catch {
-            statusEl.className = 'small text-danger';
-            statusEl.textContent = 'Upload failed';
-        }
-
-        // A failed upload leaves the form looking perfectly fine while the
-        // image field stays empty, so the event saves with no banner and
-        // nothing says why.  Keep the reason on screen and let them retry the
-        // file they already picked; only the success note auto-hides.
-        if (ok) {
-            uploadBtn.disabled = true;
-            setTimeout(() => statusEl.classList.add('d-none'), 4000);
-        } else {
-            uploadBtn.disabled = !fileInput.files.length;
-        }
-    });
-
-    manual.addEventListener('change', () => setUrl(manual.value.trim()));
-
-    if (clearBtn) {
-        clearBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            setUrl('');
-            fileInput.value = '';
-        });
-    }
-}
 setupImageUpload('bannerUrlInput', 'bannerFileInput', 'bannerUploadBtn', 'bannerUrlManual', 'bannerPreview', 'bannerUploadStatus', 'bannerClearBtn', 'zander/events/banners');
 setupImageUpload('logoUrlInput', 'logoFileInput', 'logoUploadBtn', 'logoUrlManual', 'logoPreview', 'logoUploadStatus', 'logoClearBtn', 'zander/events/logos');
 
@@ -1313,6 +1239,22 @@ $(document).ready(function () {
             { title: 'Heading 4', tag: 'h4', className: '', value: 'h4' },
             { title: 'Quote', tag: 'blockquote', className: 'blockquote', value: 'blockquote' },
         ],
+        callbacks: {
+            // Without this Summernote inlines pictures as base64 data: URLs,
+            // which the server sanitizer strips when the event is saved.
+            onImageUpload: async function (files) {
+                for (const file of files) {
+                    try {
+                        const url = await uploadEventImage(file, 'zander/events/content');
+                        $('#descriptionEditor').summernote('insertImage', url, ($img) => {
+                            $img.attr('alt', file.name || 'image').css('max-width', '100%');
+                        });
+                    } catch (error) {
+                        alert(`${file.name || 'Image'}: ${error.message}`);
+                    }
+                }
+            },
+        },
     });
 
     // The teaser is published copy in its own right (it is what a non-member

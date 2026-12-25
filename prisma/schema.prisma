@@ -1826,6 +1826,11 @@ enum heroMedia_mediaType {
   VIDEO
 }
 
+enum heroMedia_placement {
+  HOME
+  GLOBAL
+}
+
 model heroProfiles {
   profileId  Int      @id @default(autoincrement()) @db.UnsignedInt
   name       String   @db.VarChar(100)
@@ -1843,6 +1848,7 @@ model heroProfiles {
 model heroMedia {
   mediaId      Int                 @id @default(autoincrement()) @db.UnsignedInt
   profileId    Int                 @db.UnsignedInt
+  placement    heroMedia_placement @default(HOME)
   mediaType    heroMedia_mediaType @default(IMAGE)
   url          String              @db.VarChar(500)
   cloudinaryId String?             @db.VarChar(255)

@@ -6,7 +6,6 @@ import {
   getWebAnnouncement,
 } from "../controllers/announcementController.js";
 import { isFeatureWebRouteEnabled, getGlobalImage, getJumboVideo, hasPermission, isLoggedIn, internalApiHeaders} from "../api/common.js";
-import { getActiveProfile } from "../controllers/heroController.js";
 import { getTicketsAccessibleByUser } from "../controllers/supportTicketController.js";
 import { isAppealTitleFor } from "../lib/appealTitle.mjs";
 import { getStaffPageData } from "../controllers/staffController.js";
@@ -165,7 +164,6 @@ export default function applicationSiteRoutes(
       }),
       globalImage: await getGlobalImage(),
       jumboVideo: getJumboVideo(),
-      heroProfile: await getActiveProfile(),
       statApiData: statApiData,
       forumPosts: await homepageForumPosts(req, config, features),
       announcementWeb: await getWebAnnouncement(),

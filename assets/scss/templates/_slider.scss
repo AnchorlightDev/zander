@@ -21,6 +21,8 @@
     transition: opacity 1.5s ease-in-out;
 
     &.active { opacity: 1; }
+
+    @media (prefers-reduced-motion: reduce) { transition: none; }
   }
 
   video.hero-slide {

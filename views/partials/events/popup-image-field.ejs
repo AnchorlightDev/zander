@@ -1,0 +1,13 @@
+<%# Popup image for an event announcement: upload a file or paste a link. Behaviour is in assets/js/eventImageUpload.js. %>
+<div class="ann-popup-image">
+    <label class="form-label small">Popup Image <small class="text-muted">(optional)</small></label>
+    <div class="row g-2">
+        <div class="col-md-6">
+            <input type="file" class="form-control form-control-sm ann-popupImageFile" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload a popup image">
+        </div>
+        <div class="col-md-6">
+            <input type="text" inputmode="url" class="form-control form-control-sm ann-popupImageUrl" placeholder="or paste a link: https://…" value="<%= url || '' %>" aria-label="Popup image link">
+        </div>
+    </div>
+    <span class="ann-popupImageStatus small d-none" role="status"></span>
+</div>

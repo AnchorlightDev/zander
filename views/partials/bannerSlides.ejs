@@ -1,0 +1,20 @@
+<%#
+	Rotating background for any `.hero-overlay` banner. Include it first inside
+	the section; assets/js/bannerRotation.js (loaded by the footer) rotates it.
+
+	slides: [{ type: "IMAGE" | "VIDEO", url }], from bannerSlides().
+
+	Only the first slide loads with the page. The rest carry data-src and are
+	fetched just before they are shown.
+%>
+<% if (slides.length) { %>
+<div class="hero-slides" aria-hidden="true">
+	<% slides.forEach(function (slide, i) { %>
+		<% if (slide.type === "VIDEO") { %>
+			<video class="hero-slide<%= i === 0 ? ' active' : '' %>" muted loop playsinline <% if (i === 0) { %>autoplay src="<%= slide.url %>"<% } else { %>preload="none" data-src="<%= slide.url %>"<% } %>></video>
+		<% } else { %>
+			<div class="hero-slide<%= i === 0 ? ' active' : '' %>" <% if (i === 0) { %>style="background-image:url('<%= slide.url %>');"<% } else { %>data-src="<%= slide.url %>"<% } %>></div>
+		<% } %>
+	<% }); %>
+</div>
+<% } %>

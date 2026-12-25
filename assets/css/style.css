@@ -838,10 +838,14 @@ input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focu
 .hero-slide.active {
     opacity: 1;
 }
-.hero-slide video {
-    width: 100%;
-    height: 100%;
+video.hero-slide {
     object-fit: cover;
+}
+/* Slides still change for visitors who ask for less motion, without the fade. */
+@media (prefers-reduced-motion: reduce) {
+    .hero-slide {
+        transition: none;
+    }
 }
 .counter-stat i {
     color: rgba(255, 255, 255, 0.5) !important;

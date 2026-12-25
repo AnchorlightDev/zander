@@ -61,6 +61,7 @@ import { getWebAnnouncement } from "./controllers/announcementController.js";
 import { getNotificationSummary } from "./controllers/notificationController.js";
 import { applyConfigOverrides, startConfigSync } from "./controllers/configSettingsController.js";
 import { siteMenu, startNavigationSync } from "./controllers/navigationController.js";
+import { bannerSlides, startHeroSync } from "./controllers/heroController.js";
 import { buildInfo } from "./lib/buildInfo.js";
 
 // Paths
@@ -77,6 +78,7 @@ const __dirname = path.dirname(__filename);
 await applyConfigOverrides();
 startConfigSync();
 startNavigationSync();
+startHeroSync();
 
 import("./controllers/discordController.js");
 import("./cron/userCodeExpiryCron.js");
@@ -379,8 +381,9 @@ const buildApp = async () => {
     },
     root: path.join(__dirname, "views"),
     // Merged into every render, app.view() included -- the footers read
-    // buildInfo, and the header/footer menus come from siteMenu()
-    defaultContext: { buildInfo, siteMenu },
+    // buildInfo, and the header/footer menus come from siteMenu(),
+    // and every image banner takes its slides from bannerSlides()
+    defaultContext: { buildInfo, siteMenu, bannerSlides },
   });
 
   await app.register(await import("@fastify/static"), {

@@ -10,7 +10,8 @@
 	and <code> picked up Bootstrap's pink.  They now live in proper light
 	sections in play.ejs, where the default colours are the right ones.
 %>
-<section class="banner hero-overlay" style="background: url(<%= globalImage %>) no-repeat 50% 50%; overflow: hidden; background-size: cover; background-position: center;">
+<section class="banner hero-overlay">
+	<%- include("../../partials/bannerSlides.ejs", { slides: bannerSlides() }) %>
 	<div class="container">
 		<div class="row">
 			<div class="col-lg-12">

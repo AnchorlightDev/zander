@@ -1,26 +1,14 @@
 <!-- Hero Start -->
 <section class="banner hero-overlay">
 	<%
-		const heroMedia = (typeof heroProfile !== 'undefined' && heroProfile && heroProfile.media)
-			? heroProfile.media
-			: [];
+		// Staff's images and videos first, then the bundled video, then bundled images.
+		const profileMedia = bannerSlides("HOME");
+		const useJumboVideo = !profileMedia.length && typeof jumboVideo !== 'undefined' && jumboVideo;
 	%>
-	<% if (heroMedia.length > 0) { %>
-		<div class="hero-slides" aria-hidden="true">
-			<% heroMedia.forEach(function(item, i) { %>
-				<% if (item.mediaType === 'VIDEO') { %>
-					<video class="hero-slide<%= i === 0 ? ' active' : '' %>" autoplay muted loop playsinline>
-						<source src="<%= item.url %>" type="video/mp4">
-					</video>
-				<% } else { %>
-					<div class="hero-slide<%= i === 0 ? ' active' : '' %>" style="background-image:url('<%= item.url %>');"></div>
-				<% } %>
-			<% }); %>
-		</div>
-	<% } else if (typeof jumboVideo !== 'undefined' && jumboVideo) { %>
-		<video class="banner-video-bg" autoplay muted loop playsinline>
-			<source src="<%= jumboVideo %>" type="video/mp4">
-		</video>
+	<% if (useJumboVideo) { %>
+		<video class="banner-video-bg" autoplay muted loop playsinline src="<%= jumboVideo %>"></video>
+	<% } else { %>
+		<%- include("../../partials/bannerSlides.ejs", { slides: profileMedia.length ? profileMedia : bannerSlides() }) %>
 	<% } %>
 
 	<div class="container">
@@ -73,19 +61,4 @@
 			</div>
 		</div>
 	</div>
-
-	<% if (heroMedia.length > 1) { %>
-		<script>
-		(function() {
-			var slides = document.querySelectorAll('.hero-slide');
-			if (slides.length < 2) return;
-			var current = 0;
-			setInterval(function() {
-				slides[current].classList.remove('active');
-				current = (current + 1) % slides.length;
-				slides[current].classList.add('active');
-			}, 6000);
-		})();
-		</script>
-	<% } %>
 </section>

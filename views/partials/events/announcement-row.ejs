@@ -116,8 +116,7 @@ const isSent = ann.status === 'sent';
         </div>
         <!-- Popup: Image URL -->
         <div class="col-12 ann-popup-group <%= !isPopup ? 'd-none' : '' %>">
-            <label class="form-label small">Popup Image URL <small class="text-muted">(optional)</small></label>
-            <input type="url" class="form-control form-control-sm ann-popupImageUrl" placeholder="https://…" value="<%= ann.popupImageUrl || '' %>">
+            <%- include("./popup-image-field.ejs", { url: ann.popupImageUrl }) %>
         </div>
 
         <!-- Enabled (all platforms) -->

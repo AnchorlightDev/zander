@@ -3,7 +3,8 @@
 
 <% const ranks = Array.isArray(profileRanks) ? profileRanks : []; %>
 
-<section class="profile-hero hero-overlay" style="background: url(../<%= globalImage %>) no-repeat 50% 50%; background-size: cover;">
+<section class="profile-hero hero-overlay">
+    <%- include("../../partials/bannerSlides.ejs", { slides: bannerSlides() }) %>
     <div class="profile-hero-overlay py-5">
         <div class="container">
             <div class="row align-items-center g-4">

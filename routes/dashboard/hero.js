@@ -16,11 +16,17 @@ import {
   addMedia,
   deleteMedia,
   reorderMedia,
+  listBundledImages,
+  addBundledImages,
+  moveMedia,
 } from "../../controllers/heroController.js";
 import { isCloudinaryConfigured, uploadImage } from "../../services/cloudinaryService.js";
 
 const PERMISSION_NODE = "zander.web.settings";
 const MAX_FILE_SIZE = 8 * 1024 * 1024;
+const MAX_FILES_PER_UPLOAD = 20;
+const PLACEMENTS = ["HOME", "GLOBAL"]; // front page hero, every other banner
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 function slugify(name) {
   return name
@@ -37,6 +43,58 @@ function looksLikeAllowedImage(buffer) {
   if (buffer.toString("ascii", 0, 4) === "GIF8") return true;
   if (buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return true;
   return false;
+}
+
+/**
+ * Store one uploaded file and add it to the profile.
+ * Returns null on success, or the reason it was skipped. Always reads the file
+ * to the end, because the next file in the request cannot arrive until then.
+ */
+async function storeUploadedFile(profileId, placement, data) {
+  const chunks = [];
+  for await (const chunk of data.file) chunks.push(chunk);
+  const buffer = Buffer.concat(chunks);
+
+  const isVideo = data.mimetype?.startsWith("video/");
+  const isImage = IMAGE_TYPES.includes(data.mimetype);
+  if (!isImage && !isVideo) return "not a supported file type";
+  if (isVideo && placement !== "HOME") return "videos only work on the front page";
+  if (data.file.truncated) return "larger than 8 MB";
+  if (isImage && !looksLikeAllowedImage(buffer)) return "not a valid image";
+
+  try {
+    const result = await uploadImage(buffer, {
+      folder: "zander/hero",
+      resourceType: isVideo ? "video" : "image",
+    });
+    await addMedia(profileId, {
+      placement,
+      mediaType: isVideo ? "VIDEO" : "IMAGE",
+      url: result.url,
+      cloudinaryId: result.publicId,
+      originalName: data.filename || null,
+    });
+    return null;
+  } catch (err) {
+    console.error("[hero] Upload error:", err);
+    return "upload failed";
+  }
+}
+
+function readPlacement(value) {
+  return PLACEMENTS.includes(value) ? value : "HOME";
+}
+
+/** The dashboard notice for a finished upload: { type, message }. */
+function describeUpload(uploaded, problems) {
+  const added = `${uploaded} ${uploaded === 1 ? "file" : "files"} uploaded.`;
+  if (!problems.length) {
+    return uploaded ? { type: "success", message: added } : { type: "danger", message: "No file provided." };
+  }
+  // Notices travel in a cookie, so only the first few problems are spelled out.
+  const shown = problems.slice(0, 3).join("; ");
+  const more = problems.length > 3 ? `; and ${problems.length - 3} more` : "";
+  return { type: uploaded ? "warning" : "danger", message: `${added} Skipped: ${shown}${more}.` };
 }
 
 export default function dashboardHeroRoute(app, config, db, features, lang) {
@@ -57,6 +115,7 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
         req,
         features,
         profiles,
+        bundledImages: listBundledImages(),
         globalImage,
         announcementWeb,
         cloudinaryConfigured: isCloudinaryConfigured(),
@@ -135,7 +194,7 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
     return res.redirect("/dashboard/hero");
   });
 
-  // ── Upload media (image via Cloudinary) ───────────────────────────────────
+  // ── Upload media (one or more files, via Cloudinary) ──────────────────────
   app.post("/dashboard/hero/profile/:id/upload", async function (req, res) {
     if (!(await hasPermission(PERMISSION_NODE, req, res, features))) return;
 
@@ -151,62 +210,34 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
       return res.redirect("/dashboard/hero");
     }
 
-    let data;
+    // In the query rather than a form field: fields only reach the server ahead
+    // of the files if the form happens to list them first.
+    const placement = readPlacement(req.query.placement);
+    let uploaded = 0;
+    const problems = [];
     try {
-      data = await req.file();
-    } catch {
-      setBannerCookie("danger", "No file provided.", res);
-      return res.redirect("/dashboard/hero");
-    }
-    if (!data || !data.file) {
-      setBannerCookie("danger", "No file provided.", res);
-      return res.redirect("/dashboard/hero");
-    }
-
-    const isVideo = data.mimetype && data.mimetype.startsWith("video/");
-    const isImage = ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(data.mimetype);
-
-    if (!isImage && !isVideo) {
-      data.file.resume();
-      setBannerCookie("danger", "Invalid file type. Allowed: PNG, JPG, GIF, WebP, MP4, WebM.", res);
-      return res.redirect("/dashboard/hero");
-    }
-
-    try {
-      const chunks = [];
-      let totalSize = 0;
-      for await (const chunk of data.file) {
-        totalSize += chunk.length;
-        if (totalSize > MAX_FILE_SIZE) {
-          setBannerCookie("danger", "File too large. Maximum 8 MB.", res);
-          return res.redirect("/dashboard/hero");
-        }
-        chunks.push(chunk);
-      }
-      const buffer = Buffer.concat(chunks);
-
-      if (isImage && !looksLikeAllowedImage(buffer)) {
-        setBannerCookie("danger", "File does not look like a valid image.", res);
-        return res.redirect("/dashboard/hero");
-      }
-
-      const result = await uploadImage(buffer, {
-        folder: "zander/hero",
-        resourceType: isVideo ? "video" : "image",
+      // One file is held in memory at a time. An oversized file is skipped
+      // rather than failing the files around it.
+      const files = req.files({
+        limits: { files: MAX_FILES_PER_UPLOAD, fileSize: MAX_FILE_SIZE },
+        throwFileSizeLimit: false,
       });
-
-      await addMedia(profileId, {
-        mediaType: isVideo ? "VIDEO" : "IMAGE",
-        url: result.url,
-        cloudinaryId: result.publicId,
-        originalName: data.filename || null,
-      });
-
-      setBannerCookie("success", `${isVideo ? "Video" : "Image"} uploaded.`, res);
+      for await (const data of files) {
+        const problem = await storeUploadedFile(profileId, placement, data);
+        if (!problem) uploaded++;
+        else problems.push(`${String(data.filename || "file").slice(0, 60)} (${problem})`);
+      }
     } catch (err) {
-      console.error("[hero] Upload error:", err);
-      setBannerCookie("danger", "Upload failed. Please try again.", res);
+      if (err.code === "FST_FILES_LIMIT") {
+        problems.push(`files after the first ${MAX_FILES_PER_UPLOAD}`);
+      } else {
+        console.error("[hero] Upload error:", err);
+        problems.push("the rest of the upload (it was interrupted)");
+      }
     }
+
+    const notice = describeUpload(uploaded, problems);
+    setBannerCookie(notice.type, notice.message, res);
     return res.redirect("/dashboard/hero");
   });
 
@@ -216,7 +247,8 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
 
     const profileId = Number(req.params.id);
     const url = String(req.body.url || "").trim();
-    const mediaType = req.body.mediaType === "VIDEO" ? "VIDEO" : "IMAGE";
+    const placement = readPlacement(req.body.placement);
+    const mediaType = req.body.mediaType === "VIDEO" && placement === "HOME" ? "VIDEO" : "IMAGE";
 
     if (!url) {
       setBannerCookie("danger", "URL is required.", res);
@@ -224,11 +256,53 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
     }
 
     try {
-      await addMedia(profileId, { mediaType, url, originalName: url.split("/").pop() });
+      await addMedia(profileId, { placement, mediaType, url, originalName: url.split("/").pop() });
       setBannerCookie("success", "Media added.", res);
     } catch (err) {
       console.error("[hero] Add URL error:", err);
       setBannerCookie("danger", "Failed to add media.", res);
+    }
+    return res.redirect("/dashboard/hero");
+  });
+
+  // ── Add images that ship with the site ────────────────────────────────────
+  app.post("/dashboard/hero/profile/:id/add-bundled", async function (req, res) {
+    if (!(await hasPermission(PERMISSION_NODE, req, res, features))) return;
+
+    // One ticked box arrives as a string, several as an array.
+    const files = [].concat(req.body?.files || []).map(String);
+    if (!files.length) {
+      setBannerCookie("danger", "Tick at least one image to add.", res);
+      return res.redirect("/dashboard/hero");
+    }
+
+    try {
+      const added = await addBundledImages(Number(req.params.id), readPlacement(req.body.placement), files);
+      setBannerCookie("success", added ? `${added} ${added === 1 ? "image" : "images"} added.` : "Those images are already in this set.", res);
+    } catch (err) {
+      console.error("[hero] Add bundled images error:", err);
+      setBannerCookie("danger", "Failed to add images.", res);
+    }
+    return res.redirect("/dashboard/hero");
+  });
+
+  // ── Move media to another profile or set ──────────────────────────────────
+  app.post("/dashboard/hero/media/:id/move", async function (req, res) {
+    if (!(await hasPermission(PERMISSION_NODE, req, res, features))) return;
+
+    const [profileId, placement] = String(req.body?.target || "").split(":");
+    if (!Number(profileId) || !PLACEMENTS.includes(placement)) {
+      setBannerCookie("danger", "Choose where to move it.", res);
+      return res.redirect("/dashboard/hero");
+    }
+
+    try {
+      const moved = await moveMedia(Number(req.params.id), Number(profileId), placement);
+      if (moved) setBannerCookie("success", "Media moved.", res);
+      else setBannerCookie("danger", "Videos only work on the front page.", res);
+    } catch (err) {
+      console.error("[hero] Move media error:", err);
+      setBannerCookie("danger", "Failed to move media.", res);
     }
     return res.redirect("/dashboard/hero");
   });
