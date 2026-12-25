@@ -13,7 +13,7 @@ const users = [
 const answer = (source) => (sql, params, done) => {
   source.calls.push({ sql, params });
   if (source.error) return done(source.error);
-  return done(null, sql.includes("COUNT(*)") ? [{ total: source.rows.length }] : source.rows.slice(0, params.at(-1)));
+  return done(null, sql.includes("COUNT(*)") ? [{ total: source.rows.length }] : source.rows.slice(0, sql.includes("LIMIT ?") ? params.at(-1) : 50));
 };
 vi.mock("../../controllers/databaseController.js", () => ({
   default: {
@@ -21,7 +21,9 @@ vi.mock("../../controllers/databaseController.js", () => ({
       sql.includes("FROM users") ? done(null, sql.includes("LIKE") ? users.slice(0, 1) : users) : answer(discord)(sql, params, done),
   },
   punishmentsDb: { query: (...args) => answer(game)(...args) },
+  luckpermsDb: {},
 }));
+vi.mock("../../controllers/userController.js", () => ({ UserGetter: class { byUsername = async () => users[0]; } }));
 
 const { getPunishmentLog, parsePunishmentFilters } = await import("../../services/punishmentLogService.js");
 const NONE = parsePunishmentFilters({});
@@ -85,6 +87,25 @@ describe("the punishment log", () => {
 
   it("ignores filters it does not know", () => {
     expect(parsePunishmentFilters({ type: "nuke", source: ["game"], player: { a: 1 } })).toEqual(NONE);
+  });
+});
+
+describe("a player's own punishments", () => {
+  it("come with a status and an end date for every type", async () => {
+    const { getUserPunishments } = await import("../../services/profileService.js");
+    game.rows = [
+      { punishmentId: 4, type: "mute", status: "active", time: NOW - DAY, until: NOW + DAY, bannedByUuid: users[1].uuid },
+      { punishmentId: 3, type: "ban", status: "lifted", time: NOW - 2 * DAY, until: -1, removedByUuid: users[1].uuid },
+    ];
+    const { data } = await getUserPunishments("Alex");
+    expect(data[0]).toMatchObject({ status: "active", dateStart: new Date(NOW - DAY), dateEnd: new Date(NOW + DAY), bannedByUsername: "Mod" });
+    expect(data[1]).toMatchObject({ status: "lifted", dateEnd: null, removedByUsername: "Mod" });
+  });
+
+  it("report a failure rather than an empty list", async () => {
+    const { getUserPunishments } = await import("../../services/profileService.js");
+    game.error = new Error("connect ETIMEDOUT");
+    expect((await getUserPunishments("Alex")).success).toBe(false);
   });
 });
 

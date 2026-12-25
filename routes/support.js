@@ -1,7 +1,7 @@
 import { getWebAnnouncement } from "../controllers/announcementController.js";
 import { checkRateLimit } from "../lib/rateLimiter.mjs";
 import { allowUserAction } from "../lib/userRateLimit.mjs";
-import { isFeatureWebRouteEnabled, getGlobalImage, setBannerCookie, internalApiHeaders} from "../api/common.js";
+import { isFeatureWebRouteEnabled, getGlobalImage, setBannerCookie } from "../api/common.js";
 import {
   getSupportCategories,
   createSupportTicket,
@@ -33,7 +33,8 @@ import {
   ensureUncategorisedCategory,
 } from "../controllers/supportTicketController.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
-import { isAppealTitleFor } from "../lib/appealTitle.mjs";
+import { appealKey, openAppealsByKey } from "../lib/appealTitle.mjs";
+import { getUserPunishments } from "../services/profileService.js";
 import { canAccessTicketCategory } from "../lib/ticketCategoryAccess.mjs";
 import { clipEmbedText, EMBED_TITLE_MAX, EMBED_DESCRIPTION_MAX } from "../lib/discord/embedText.mjs";
 
@@ -151,64 +152,45 @@ export default function supportRoutes(
       // Each appeal opens a ticket, which creates a Discord channel.
       if (!allowUserAction(req, res, "appeal", "/appeal")) return;
 
-      const fetchPunishmentsURL = `${process.env.siteAddress}/api/user/punishments?username=${encodeURIComponent(
-        req.session.user.username
-      )}`;
-      const punishmentsResponse = await fetch(fetchPunishmentsURL, {
-        headers: internalApiHeaders(),
-      });
-      const appealPunishmentsApiData = await punishmentsResponse.json();
-      const punishments = Array.isArray(appealPunishmentsApiData.data)
-        ? appealPunishmentsApiData.data
-        : [];
-      const punishment = punishments[index];
+      const loaded = await getUserPunishments(req.session.user.username);
+      if (!loaded.success) {
+        setBannerCookie("danger", "Your punishments could not be loaded. Please try again in a few minutes.", res);
+        return res.redirect("/appeal");
+      }
+      const punishment = loaded.data[index];
 
       if (!punishment) {
         setBannerCookie("warning", "We couldn't find that punishment to appeal.", res);
         return res.redirect("/appeal");
       }
 
-      const fallbackKey = moment(punishment.dateStart).isValid()
-        ? `${punishment.type || "unknown"}-${moment(punishment.dateStart).valueOf()}`
-        : String(index);
-      const punishmentKey = String(
-        punishment.id || punishment.punishmentId || punishment.punishment_id || fallbackKey
-      );
       const userRankSlugs =
         req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
       const tickets = await getTicketsAccessibleByUser(
         req.session.user.userId,
         userRankSlugs
       );
-      const existingTicket = (tickets || []).find((ticket) => {
-        if (ticket.status === "closed") return false;
-        return isAppealTitleFor(ticket.title, punishmentKey);
-      });
-      if (existingTicket) {
+      const existingTicketId = openAppealsByKey(tickets)[appealKey(punishment)];
+      if (existingTicketId) {
         setBannerCookie(
           "warning",
           "You already have an appeal in progress for this punishment.",
           res
         );
-        return res.redirect(`/support/ticket/${existingTicket.ticketId}`);
+        return res.redirect(`/support/ticket/${existingTicketId}`);
       }
 
       const punishedBy = punishment.bannedByUsername || punishment.bannedByUuid || "System";
       const dateLabel = moment(punishment.dateStart).isValid()
         ? moment(punishment.dateStart).format("LLL")
         : "Unknown date";
-      let expiryLabel = "—";
-      if (punishment.type === "ban") {
-        if (moment(punishment.dateEnd).isValid()) {
-          expiryLabel = moment(punishment.dateEnd).isAfter(moment())
-            ? moment(punishment.dateEnd).fromNow(true)
-            : "Expired";
-        } else {
-          expiryLabel = "Permanent";
-        }
-      }
+      const expiryLabel = {
+        active: punishment.dateEnd ? moment(punishment.dateEnd).format("LLL") : "Never",
+        expired: "Expired",
+        lifted: "Already lifted",
+      }[punishment.status] || "N/A";
 
-      const title = `Appeal #${punishmentKey} - ${punishment.type || "unknown"} - ${dateLabel}`;
+      const title = `Appeal #${punishment.punishmentId} - ${punishment.type} - ${dateLabel}`;
       const categoryId = await ensureUncategorisedCategory();
       const staffRoleIds = await getCategoryPermissions(categoryId);
       const categoryName = await getCategoryName(categoryId);

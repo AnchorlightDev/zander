@@ -1,5 +1,6 @@
 import db, { luckpermsDb, punishmentsDb } from "../controllers/databaseController.js";
 import { UserGetter } from "../controllers/userController.js";
+import { LITEBANS_STATUS, litebansEnd } from "../lib/punishmentStatus.mjs";
 
 const RANK_VIEW = "ranks";
 const USER_RANKS_VIEW = "userRanks";
@@ -280,15 +281,16 @@ export async function getUserPunishments(username) {
                 litebans.type,
                 litebans.active,
                 litebans.silent,
-                FROM_UNIXTIME(litebans.time / 1000) AS dateStart,
-                FROM_UNIXTIME(NULLIF(litebans.until / 1000, 0)) AS dateEnd,
+                litebans.time,
+                litebans.until,
+                ${LITEBANS_STATUS} AS status,
                 litebans.removed_by_date AS dateRemoved,
                 litebans.reason,
                 litebans.removed_by_reason AS reasonRemoved,
                 litebans.ip,
                 litebans.ipban,
                 litebans.ipban_wildcard AS ipBanWildcard
-         FROM (
+         FROM (SELECT p.*, (until > 0 AND until <= ?) AS ended FROM (
            SELECT id, uuid, ip, reason, banned_by_uuid, time,
                   NULL AS until, NULL AS removed_by_uuid, NULL AS removed_by_reason,
                   NULL AS removed_by_date, silent, ipban, ipban_wildcard, NULL AS active,
@@ -305,11 +307,11 @@ export async function getUserPunishments(username) {
            SELECT id, uuid, ip, reason, banned_by_uuid, time,
                   until, removed_by_uuid, removed_by_reason, removed_by_date,
                   silent, ipban, ipban_wildcard, active, 'warning' AS type FROM litebans_warnings
-         ) AS litebans
+         ) AS p) AS litebans
          WHERE REPLACE(litebans.uuid, '-', '') = ?
-         ORDER BY litebans.time DESC
+         ORDER BY litebans.time DESC, litebans.type, litebans.id DESC
          LIMIT 50`,
-        [normalizedUuid],
+        [Date.now(), normalizedUuid],
         (error, results) => {
           if (error) return reject(error);
           resolve(results || []);
@@ -337,8 +339,10 @@ export async function getUserPunishments(username) {
       }
     }
 
-    const punishments = rawPunishments.map((p) => ({
+    const punishments = rawPunishments.map(({ time, until, ...p }) => ({
       ...p,
+      dateStart: new Date(Number(time)),
+      dateEnd: litebansEnd(until),
       bannedByUsername: p.bannedByUuid
         ? usernameByUuid[p.bannedByUuid.replace(/-/g, "").toLowerCase()] || null
         : null,

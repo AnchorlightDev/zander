@@ -1,0 +1,17 @@
+<%# Where a punishment stands. Pass status, expires, and for a lifted one lifterName and liftedReason (null hides them). %>
+<%
+    const labels = { active: "Active", expired: "Expired", lifted: "Lifted" };
+    const badges = { active: "bg-danger", expired: "bg-secondary", lifted: "bg-success" };
+%>
+<% if (labels[status]) { %>
+    <span class="badge <%= badges[status] %>"><%= labels[status] %></span>
+    <div class="text-muted small">
+        <% if (status === "lifted") { %>
+            <% if (lifterName) { %>by <%= lifterName %><% } %><% if (lifterName && liftedReason) { %>: <% } %><%= liftedReason || "" %>
+        <% } else if (!expires) { %>
+            <%= status === "active" ? "Never ends" : "" %>
+        <% } else { %>
+            <span title="<%= moment.utc(expires).format("DD MMM YYYY, HH:mm") %> UTC"><%= status === "active" ? `${moment(expires).fromNow(true)} left` : moment(expires).format("DD MMM YYYY") %></span>
+        <% } %>
+    </div>
+<% } %>

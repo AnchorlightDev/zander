@@ -31,6 +31,7 @@ import {
   getDiscordPunishmentsForProfile,
   hasActiveWebBan,
 } from "../controllers/discordPunishmentController.js";
+import { appealKey, openAppealsByKey } from "../lib/appealTitle.mjs";
 import {
   getPlatformConnectionsByUserId,
   upsertPlatformConnection,
@@ -185,6 +186,7 @@ export default function profileSiteRoutes(
         //
         let profilePunishmentsApiData = { success: true, data: [] };
         let discordPunishmentsData = [];
+        let discordPunishmentsFailed = false;
         const isViewingOwnProfile = Boolean(
           req.session.user && profileData && req.session.user.userId === profileData.userId
         );
@@ -203,6 +205,7 @@ export default function profileSiteRoutes(
             });
           } catch (err) {
             console.error("[PROFILE] Failed to fetch Discord punishments:", err);
+            discordPunishmentsFailed = true;
           }
         }
 
@@ -215,16 +218,7 @@ export default function profileSiteRoutes(
             req.session.user.userId,
             userRankSlugs
           );
-          appealTicketsByKey = (tickets || []).reduce((acc, ticket) => {
-            if (ticket.status === "closed") {
-              return acc;
-            }
-            const match = String(ticket.title || "").match(/Appeal #([^\s]+)/);
-            if (match && match[1]) {
-              acc[match[1]] = ticket.ticketId;
-            }
-            return acc;
-          }, {});
+          appealTicketsByKey = openAppealsByKey(tickets);
         }
 
         //
@@ -267,7 +261,9 @@ export default function profileSiteRoutes(
           profileReportsApiData: profileReportsApiData,
           profilePunishmentsApiData: profilePunishmentsApiData,
           discordPunishmentsData: discordPunishmentsData,
+          discordPunishmentsFailed: discordPunishmentsFailed,
           appealTicketsByKey: appealTicketsByKey,
+          appealKey: appealKey,
           canAppeal: canAppeal,
           profileStats: await getUserStats(profileData.userId),
           profileSession: await getUserLastSession(profileData.userId),

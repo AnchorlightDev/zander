@@ -7,6 +7,7 @@
  */
 
 import db, { punishmentsDb } from "../controllers/databaseController.js";
+import { DISCORD_STATUS, LITEBANS_STATUS, litebansEnd } from "../lib/punishmentStatus.mjs";
 
 export const PUNISHMENT_TYPES = ["ban", "mute", "kick", "warning"];
 export const PUNISHMENT_SOURCES = ["game", "discord", "web"];
@@ -28,25 +29,6 @@ const DISCORD_TYPES = {
   kick: ["DISCORD_KICK"],
   warning: ["WARN"],
 };
-
-// LiteBans clears `active` both when staff lift a punishment and when it runs
-// out. It names the remover "#expired" in the second case. The one `?` is the
-// current time in unix milliseconds; `until` is 0 or less when permanent.
-const LITEBANS_STATUS = `
-  CASE
-    WHEN type = 'kick' THEN 'none'
-    WHEN active = 1 THEN IF(ended, 'expired', 'active')
-    WHEN removed_by_uuid LIKE '#expired%' OR (removed_by_uuid IS NULL AND ended) THEN 'expired'
-    ELSE 'lifted'
-  END`;
-
-const DISCORD_STATUS = `
-  CASE
-    WHEN dp.type = 'DISCORD_KICK' THEN 'none'
-    WHEN dp.status IN ('LIFTED', 'APPEALED') THEN 'lifted'
-    WHEN dp.status = 'EXPIRED' OR dp.expires_at <= UTC_TIMESTAMP() THEN 'expired'
-    ELSE 'active'
-  END`;
 
 function query(pool, sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -130,7 +112,7 @@ function litebansSource({ type, status, player }, players, now) {
         status: row.status,
         reason: row.reason,
         date: new Date(Number(row.time)),
-        expires: Number(row.until) > 0 ? new Date(Number(row.until)) : null,
+        expires: litebansEnd(row.until),
         liftedReason: row.status === "lifted" ? row.removed_by_reason : null,
         playerUuid: row.uuid,
         staffUuid: row.banned_by_uuid,

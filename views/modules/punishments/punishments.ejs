@@ -10,7 +10,6 @@
     const typeBadges = { ban: "bg-danger", mute: "bg-warning text-dark", kick: "bg-secondary", warning: "bg-info text-dark" };
     const sourceLabels = { game: "In-game", discord: "Discord", web: "Website" };
     const statusLabels = { active: "Active", expired: "Expired", lifted: "Lifted" };
-    const statusBadges = { active: "bg-danger", expired: "bg-secondary", lifted: "bg-success" };
     const selects = [
         { name: "type", label: "Type", all: "All types", options: typeLabels },
         { name: "source", label: "Where", all: "Everywhere", options: sourceLabels },
@@ -103,18 +102,7 @@
                                     <td class="text-break"><%= punishment.reason || "No reason provided." %></td>
                                     <td class="text-break"><%= punishment.staffName %></td>
                                     <td>
-                                        <% if (punishment.status !== "none") { %>
-                                            <span class="badge <%= statusBadges[punishment.status] %>"><%= statusLabels[punishment.status] %></span>
-                                            <div class="text-muted small">
-                                                <% if (punishment.status === "lifted") { %>
-                                                    <% if (punishment.lifterName) { %>by <%= punishment.lifterName %><% } %><% if (punishment.lifterName && punishment.liftedReason) { %>: <% } %><%= punishment.liftedReason || "" %>
-                                                <% } else if (!punishment.expires) { %>
-                                                    <%= punishment.status === "active" ? "Never ends" : "" %>
-                                                <% } else { %>
-                                                    <span title="<%= exact(punishment.expires) %>"><%= punishment.status === "active" ? `${moment(punishment.expires).fromNow(true)} left` : day(punishment.expires) %></span>
-                                                <% } %>
-                                            </div>
-                                        <% } %>
+                                        <%- include("./partials/status.ejs", { status: punishment.status, expires: punishment.expires, lifterName: punishment.lifterName, liftedReason: punishment.liftedReason, moment }) %>
                                     </td>
                                 </tr>
                             <% }) %>

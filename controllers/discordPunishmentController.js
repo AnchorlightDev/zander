@@ -1,4 +1,5 @@
 import db, { withPoolTransaction } from "./databaseController.js";
+import { DISCORD_STATUS } from "../lib/punishmentStatus.mjs";
 
 const executeQuery = (query, params = []) =>
   new Promise((resolve, reject) => {
@@ -318,6 +319,7 @@ export async function hasOtherEnforcedPunishment(targetDiscordUserId, types, exc
 /**
  * Get all Discord punishments for a user (by discord ID or player ID).
  * Used for profile integration — merges results when user links later.
+ * currentStatus is active, expired, lifted or none (see lib/punishmentStatus.mjs).
  */
 export async function getDiscordPunishmentsForProfile({ discordUserId, playerId }) {
   const conditions = [];
@@ -336,7 +338,7 @@ export async function getDiscordPunishmentsForProfile({ discordUserId, playerId 
   if (!conditions.length) return [];
 
   return executeQuery(
-    `SELECT * FROM discord_punishments
+    `SELECT dp.*, ${DISCORD_STATUS} AS currentStatus FROM discord_punishments dp
      WHERE ${conditions.join(" OR ")}
      ORDER BY created_at DESC
      LIMIT 50`,

@@ -7,12 +7,13 @@ import {
 } from "../controllers/announcementController.js";
 import { isFeatureWebRouteEnabled, getGlobalImage, getJumboVideo, hasPermission, isLoggedIn, internalApiHeaders} from "../api/common.js";
 import { getTicketsAccessibleByUser } from "../controllers/supportTicketController.js";
-import { isAppealTitleFor } from "../lib/appealTitle.mjs";
+import { appealKey, openAppealsByKey } from "../lib/appealTitle.mjs";
 import { getStaffPageData } from "../controllers/staffController.js";
 import {
   getDiscordPunishmentsForProfile,
 } from "../controllers/discordPunishmentController.js";
 import { UserGetter } from "../controllers/userController.js";
+import { getUserPunishments } from "../services/profileService.js";
 import { getPunishmentLog, parsePunishmentFilters } from "../services/punishmentLogService.js";
 
 import dashboardSiteRoutes from "./dashboard/index.js";
@@ -374,15 +375,10 @@ export default function applicationSiteRoutes(
       let appealTicketsByKey = {};
 
       let discordPunishmentsData = [];
+      let discordPunishmentsFailed = false;
 
       if (isLoggedIn) {
-        const fetchPunishmentsURL = `${process.env.siteAddress}/api/user/punishments?username=${encodeURIComponent(
-          req.session.user.username
-        )}`;
-        const punishmentsResponse = await fetch(fetchPunishmentsURL, {
-          headers: internalApiHeaders(),
-        });
-        appealPunishmentsApiData = await punishmentsResponse.json();
+        appealPunishmentsApiData = await getUserPunishments(req.session.user.username);
 
         // Also fetch Discord punishments
         try {
@@ -396,6 +392,7 @@ export default function applicationSiteRoutes(
           }
         } catch (err) {
           console.error("[APPEAL] Failed to fetch Discord punishments:", err);
+          discordPunishmentsFailed = true;
         }
 
         const userRankSlugs =
@@ -404,16 +401,7 @@ export default function applicationSiteRoutes(
           req.session.user.userId,
           userRankSlugs
         );
-        appealTicketsByKey = (tickets || []).reduce((acc, ticket) => {
-          if (ticket.status === "closed") {
-            return acc;
-          }
-          const match = String(ticket.title || "").match(/Appeal #([^\s]+)/);
-          if (match && match[1]) {
-            acc[match[1]] = ticket.ticketId;
-          }
-          return acc;
-        }, {});
+        appealTicketsByKey = openAppealsByKey(tickets);
       }
 
       res.header("content-type", "text/html; charset=utf-8").send(
@@ -425,7 +413,9 @@ export default function applicationSiteRoutes(
         features: features,
         appealPunishmentsApiData: appealPunishmentsApiData,
         discordPunishmentsData: discordPunishmentsData,
+        discordPunishmentsFailed: discordPunishmentsFailed,
         appealTicketsByKey: appealTicketsByKey,
+        appealKey: appealKey,
         moment: moment,
         isLoggedIn: isLoggedIn,
         globalImage: await getGlobalImage(),
@@ -463,40 +453,22 @@ export default function applicationSiteRoutes(
         return res.redirect("/appeal");
       }
 
-      const fetchPunishmentsURL = `${process.env.siteAddress}/api/user/punishments?username=${encodeURIComponent(
-        req.session.user.username
-      )}`;
-      const punishmentsResponse = await fetch(fetchPunishmentsURL, {
-        headers: internalApiHeaders(),
-      });
-      const appealPunishmentsApiData = await punishmentsResponse.json();
-      const punishments = Array.isArray(appealPunishmentsApiData.data)
-        ? appealPunishmentsApiData.data
-        : [];
+      const { data: punishments = [] } = await getUserPunishments(req.session.user.username);
       const punishment = punishments[punishmentIndex];
 
       if (!punishment) {
         return res.redirect("/appeal");
       }
 
-      const fallbackKey = moment(punishment.dateStart).isValid()
-        ? `${punishment.type || "unknown"}-${moment(punishment.dateStart).valueOf()}`
-        : String(punishmentIndex);
-      const punishmentKey = String(
-        punishment.id || punishment.punishmentId || punishment.punishment_id || fallbackKey
-      );
       const userRankSlugs =
         req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
       const tickets = await getTicketsAccessibleByUser(
         req.session.user.userId,
         userRankSlugs
       );
-      const existingTicket = (tickets || []).find((ticket) => {
-        if (ticket.status === "closed") return false;
-        return isAppealTitleFor(ticket.title, punishmentKey);
-      });
-      if (existingTicket) {
-        return res.redirect(`/support/ticket/${existingTicket.ticketId}`);
+      const existingTicketId = openAppealsByKey(tickets)[appealKey(punishment)];
+      if (existingTicketId) {
+        return res.redirect(`/support/ticket/${existingTicketId}`);
       }
 
       res.header("content-type", "text/html; charset=utf-8").send(
@@ -506,7 +478,6 @@ export default function applicationSiteRoutes(
         req: req,
         features: features,
         punishmentIndex: punishmentIndex,
-        punishmentKey: punishmentKey,
         punishment: punishment,
         moment: moment,
         globalImage: await getGlobalImage(),

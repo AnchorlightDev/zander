@@ -24,8 +24,6 @@
                     <% if (typeLabel === "mute") typeBadge = "bg-warning text-dark"; %>
                     <% if (typeLabel === "kick") typeBadge = "bg-secondary"; %>
                     <% if (typeLabel === "warning") typeBadge = "bg-info text-dark"; %>
-                    <% const hasValidEndDate = punishment.dateEnd && new Date(punishment.dateEnd).getTime() > 0; %>
-                    <% const isExpired = hasValidEndDate && new Date(punishment.dateEnd) < new Date(); %>
 
                     <h5 class="mb-3">Selected punishment</h5>
                     <div class="row g-3">
@@ -56,21 +54,10 @@
                             </div>
                         </div>
                         <div class="col-md-6">
-                            <div class="text-muted small">Expires</div>
-                            <div class="fw-semibold">
-                                <% if (punishment.type === "ban") { %>
-                                    <% if (hasValidEndDate) { %>
-                                        <% if (isExpired) { %>
-                                            Expired
-                                        <% } else { %>
-                                            <span data-relative-time="<%= new Date(punishment.dateEnd).toISOString() %>"></span>
-                                        <% } %>
-                                    <% } else { %>
-                                        Permanent
-                                    <% } %>
-                                <% } else { %>
-                                    —
-                                <% } %>
+                            <div class="text-muted small">Status</div>
+                            <div>
+                                <%- include("../punishments/partials/status.ejs", { status: punishment.status, expires: punishment.dateEnd, lifterName: null, liftedReason: null, moment }) %>
+                                <% if (punishment.status === "none") { %>Over<% } %>
                             </div>
                         </div>
                     </div>

@@ -1,24 +1,26 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { isAppealTitleFor, appealKeyFromTitle } from "../../lib/appealTitle.mjs";
+import { appealKey, openAppealsByKey } from "../../lib/appealTitle.mjs";
 import { clipEmbedText, EMBED_TITLE_MAX, EMBED_DESCRIPTION_MAX } from "../../lib/discord/embedText.mjs";
 import { platformRedirectTarget } from "../../routes/redirectRoutes.js";
 
-describe("appeal ticket title matching", () => {
-  it("matches the exact punishment key only", () => {
-    const title = "Appeal #123 - ban - 1 January 2026";
-    expect(isAppealTitleFor(title, "123")).toBe(true);
-    expect(isAppealTitleFor(title, 123)).toBe(true);
-    expect(isAppealTitleFor(title, "12")).toBe(false);
-    expect(isAppealTitleFor(title, "1234")).toBe(false);
+describe("matching appeal tickets to punishments", () => {
+  const ticket = (ticketId, title, status = "open") => ({ ticketId, title, status });
+
+  it("tells ban 1 from mute 1, and 12 from 123", () => {
+    const open = openAppealsByKey([
+      ticket(50, "Appeal #1 - ban - January 1, 2026 10:00 AM"),
+      ticket(51, "Appeal #123 - mute - Unknown date"),
+    ]);
+    expect(open[appealKey({ type: "ban", punishmentId: 1 })]).toBe(50);
+    expect(open[appealKey({ type: "mute", punishmentId: 1 })]).toBeUndefined();
+    expect(open[appealKey({ type: "mute", punishmentId: 12 })]).toBeUndefined();
   });
 
-  it("handles fallback keys and non-appeal titles", () => {
-    expect(isAppealTitleFor("Appeal #ban-1700000000000 - ban - x", "ban-1700000000000")).toBe(true);
-    expect(isAppealTitleFor("Help with my plot", "12")).toBe(false);
-    expect(isAppealTitleFor(null, "12")).toBe(false);
-    expect(appealKeyFromTitle("Appeal #42 - mute - x")).toBe("42");
+  it("ignores closed appeals and other tickets", () => {
+    expect(openAppealsByKey([ticket(1, "Appeal #1 - ban - x", "closed"), ticket(2, "Help with my plot"), ticket(3, null)])).toEqual({});
+    expect(openAppealsByKey(null)).toEqual({});
   });
 });
 
