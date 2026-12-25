@@ -12,6 +12,11 @@ import {
   savePushSubscription,
   isValidPushSubscription,
 } from "../controllers/notificationController.js";
+import {
+  getNotificationSettings,
+  NOTIFICATION_SETTINGS,
+  saveNotificationSettings,
+} from "../controllers/inGameNotificationController.js";
 
 /** Back to the page a bulk action came from, if it is on this site. */
 const returnPath = (value) => (isSafeLocalPath(value) ? value : "/notifications");
@@ -33,6 +38,7 @@ export default function notificationRoutes(app, config, features) {
 
     const notifications = await getUserNotifications(req.session.user.userId, 50);
     const summary = await getNotificationSummary(req.session.user.userId, 50);
+    const settings = await getNotificationSettings(req.session.user.userId);
 
     res.header("content-type", "text/html; charset=utf-8").send(
       await app.view("modules/notifications/index", {
@@ -42,11 +48,24 @@ export default function notificationRoutes(app, config, features) {
       req,
       features,
       notifications,
+      settings,
       unreadCount: summary.unreadCount,
       globalImage: await getGlobalImage(),
       announcementWeb: await getWebAnnouncement(),
     }));
     return;
+  });
+
+  app.post("/notifications/settings", async function (req, res) {
+    if (!req.session.user) return res.redirect("/login");
+
+    // An unticked box is not sent, so anything missing is off.
+    await saveNotificationSettings(
+      req.session.user.userId,
+      Object.fromEntries(NOTIFICATION_SETTINGS.map((name) => [name, Boolean(req.body?.[name])]))
+    );
+    setBannerCookie("success", "Notification settings saved.", res);
+    return res.redirect("/notifications");
   });
 
   app.get("/notifications/vapid-public-key", async function (req, res) {

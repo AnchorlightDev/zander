@@ -916,8 +916,20 @@ model userNotifications {
   url              String   @db.VarChar(255)
   isRead           Int      @default(0) @db.TinyInt
   createdAt        DateTime @default(now())
+  /// When the proxy told the player in game.
+  inGameSentAt     DateTime? @db.DateTime(3)
 
   @@index([userId, isRead], map: "userNotifications_userId_isRead_idx")
+}
+
+/// What each person wants to be told about in game. No row means everything.
+model notificationSettings {
+  userId        Int      @id
+  inGame        Boolean  @default(true)
+  inGameTickets Boolean  @default(true)
+  inGameForums  Boolean  @default(true)
+  inGameEvents  Boolean  @default(true)
+  updatedAt     DateTime @default(now()) @updatedAt @db.DateTime(3)
 }
 
 model pushSubscriptions {

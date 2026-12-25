@@ -30,6 +30,7 @@ import dev.anchorlight.zander.velocity.util.announcement.TipChatter;
 import dev.anchorlight.zander.velocity.util.api.Heartbeat;
 import dev.anchorlight.zander.velocity.util.api.BridgeProcessor;
 import dev.anchorlight.zander.velocity.util.messaging.PrivateMessageService;
+import dev.anchorlight.zander.velocity.util.notification.NotificationPoller;
 import org.slf4j.Logger;
 
 import java.io.File;
@@ -104,6 +105,7 @@ public class ZanderVelocityMain {
         commandManager.register(commandManager.metaBuilder("link").build(), new link());
         commandManager.register(commandManager.metaBuilder("ping").build(), new ping());
         commandManager.register(commandManager.metaBuilder("report").build(), new report());
+        commandManager.register(commandManager.metaBuilder("alerts").build(), new alerts());
         commandManager.register(commandManager.metaBuilder("clearchat").build(), new clearchat());
         commandManager.register(commandManager.metaBuilder("freezechat").build(), new freezechat());
         alert alertCommand = new alert();
@@ -136,6 +138,9 @@ public class ZanderVelocityMain {
         // Start the executor bridge poller: drains tasks queued for the proxy
         // (network broadcasts, proxy-run commands) which otherwise never run.
         BridgeProcessor.start();
+
+        // Tell online players about new notifications (/alerts).
+        NotificationPoller.start();
 
         // Start the Announcement Tip task
         TipChatter.startAnnouncementTipTask();

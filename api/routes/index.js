@@ -11,6 +11,7 @@ import reportApiRoute from "./report.js";
 import shopApiRoute from "./shopdirectory.js";
 import vaultApiRoute from "./vault.js";
 import bridgeApiRoute from "./bridge.js";
+import userNotificationsApiRoute from "./userNotifications.js";
 import punishmentsApiRoute from "./punishments.js";
 import configApiRoute from "./config.js";
 import discordPunishmentsApiRoute from "./discordPunishments.js";
@@ -46,5 +47,6 @@ export default (app, client, moment, config, db, features, lang) => {
   compassApiRoute(app, config, db, features, lang);
   hologramApiRoute(app, config, db, features, lang);
   commandBridgeApiRoute(app);
+  userNotificationsApiRoute(app);
 
 };

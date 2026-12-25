@@ -1153,6 +1153,8 @@ async function repointUserReferences(fromUserId, toUserId, q = runQuery) {
   await q(`UPDATE supportTickets SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
   await q(`UPDATE supportTicketMessages SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
   await q(`UPDATE userNotifications SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
+  await q(`UPDATE IGNORE notificationSettings SET userId = ? WHERE userId = ?`, [toUserId, fromUserId]);
+  await q(`DELETE FROM notificationSettings WHERE userId = ?`, [fromUserId]);
   await q(
     `UPDATE IGNORE supportTicketParticipants SET userId = ? WHERE userId = ?`,
     [toUserId, fromUserId]

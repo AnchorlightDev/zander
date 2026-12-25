@@ -56,6 +56,25 @@
             <% } %>
         </div>
     </div>
+
+    <form class="card mt-4" action="/notifications/settings" method="POST">
+        <div class="card-header"><h2 class="h5 mb-0">In-game alerts</h2></div>
+        <div class="card-body">
+            <p class="text-muted">Choose what we tell you about in Minecraft chat. Everything still appears on this page and in <code>/alerts</code>.</p>
+            <% [
+                ["inGame", "Show alerts in game"],
+                ["tickets", "Support tickets"],
+                ["forums", "Forum replies"],
+                ["events", "Event reminders"],
+            ].forEach(([name, label], index) => { %>
+                <div class="form-check mb-2 <%= index ? 'ms-4' : '' %>">
+                    <input class="form-check-input" type="checkbox" value="1" name="<%= name %>" id="setting-<%= name %>" <%= settings[name] ? 'checked' : '' %>>
+                    <label class="form-check-label" for="setting-<%= name %>"><%= label %></label>
+                </div>
+            <% }) %>
+            <button type="submit" class="btn btn-primary mt-2">Save</button>
+        </div>
+    </form>
 </div>
 
 <%- include('../footer.ejs') %>

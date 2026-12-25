@@ -1,4 +1,4 @@
-config-version: 2
+config-version: 3
 
 BaseAPIURL: "http://localhost:8080/api"
 APIKey: "KEY"
@@ -22,3 +22,7 @@ executor-bridge:
   enabled: true
   slug: proxy
   poll-interval-seconds: 4
+
+notifications:
+  enabled: true
+  poll-interval-seconds: 15
