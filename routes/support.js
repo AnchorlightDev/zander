@@ -179,6 +179,10 @@ export default function supportRoutes(
         );
         return res.redirect(`/support/ticket/${existingTicketId}`);
       }
+      if (punishment.status === "lifted") {
+        setBannerCookie("warning", "That punishment has already been lifted, so there is nothing to appeal.", res);
+        return res.redirect("/appeal");
+      }
 
       const punishedBy = punishment.bannedByUsername || punishment.bannedByUuid || "System";
       const dateLabel = moment(punishment.dateStart).isValid()

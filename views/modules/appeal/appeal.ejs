@@ -91,7 +91,7 @@
                                                 <td class="text-end">
                                                     <% if (appealTicketsByKey && appealTicketsByKey[punishmentKey]) { %>
                                                         <a href="/support/ticket/<%= appealTicketsByKey[punishmentKey] %>" class="btn btn-sm btn-outline-primary">Open ticket</a>
-                                                    <% } else { %>
+                                                    <% } else if (punishment.status !== "lifted") { %>
                                                         <a href="/appeal/start?punishmentIndex=<%= index %>" class="btn btn-sm btn-primary">Appeal</a>
                                                     <% } %>
                                                 </td>

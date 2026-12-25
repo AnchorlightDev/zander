@@ -470,6 +470,7 @@ export default function applicationSiteRoutes(
       if (existingTicketId) {
         return res.redirect(`/support/ticket/${existingTicketId}`);
       }
+      if (punishment.status === "lifted") return res.redirect("/appeal");
 
       res.header("content-type", "text/html; charset=utf-8").send(
         await app.view("modules/appeal/appeal-form", {
