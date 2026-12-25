@@ -105,6 +105,14 @@ describe("two-step sign-in", () => {
     expect(state.mail).toEqual([]);
   });
 
+  it("asks for a code when it cannot tell whether the account is staff", async () => {
+    state.permissions = Object.assign([], { lookupFailed: true });
+    const browser = await openBrowser();
+    expect((await browser.logIn()).headers.location).toBe("/login/verify");
+    expect(await browser.user()).toBeNull();
+    expect(state.mail).toHaveLength(1);
+  });
+
   it("emails staff a code and does not sign them in before it is entered", async () => {
     const browser = await openBrowser();
     expect((await browser.logIn()).headers.location).toBe("/login/verify");
@@ -187,6 +195,14 @@ describe("two-step sign-in", () => {
     state.permissions = ["zander.web.dashboard"];
     expect((await browser.get("/auth/refresh-session")).headers.location).toBe("/login");
     expect(await browser.user()).toBeNull();
+  });
+
+  it("keeps staff signed in on a refresh once they did the second step", async () => {
+    const browser = await openBrowser();
+    await browser.logIn();
+    await browser.enterCode("123456");
+    expect((await browser.get("/auth/refresh-session")).headers.location).not.toBe("/login");
+    expect((await browser.user()).username).toBe("ModSam");
   });
 
   it("can be switched off for staff", async () => {

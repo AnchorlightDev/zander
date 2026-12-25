@@ -650,7 +650,12 @@ function runLuckPermsQuery(query, params = []) {
   });
 }
 
+/**
+ * A user's effective permission nodes, as an array that also has `userRanks`.
+ * `lookupFailed` is true when LuckPerms could not be read, so nodes may be missing.
+ */
 export async function getUserPermissions(userData = {}) {
+  let lookupFailed = false;
   const directRankOrder = [];
   const seenDirectRanks = new Set();
   const queuedRanks = [];
@@ -741,6 +746,7 @@ export async function getUserPermissions(userData = {}) {
 
       directPermissions.forEach((row) => userNodeRows.push(row));
     } catch (error) {
+      lookupFailed = true;
       console.error("[PERMISSIONS] Failed to fetch direct user permissions:", error);
     }
 
@@ -758,6 +764,7 @@ export async function getUserPermissions(userData = {}) {
 
       rankRows.forEach(({ rankSlug }) => queueRank(rankSlug, { direct: true }));
     } catch (error) {
+      lookupFailed = true;
       console.error("[PERMISSIONS] Failed to fetch user group assignments:", error);
     }
   }
@@ -781,6 +788,7 @@ export async function getUserPermissions(userData = {}) {
 
       primaryGroupRows.forEach(({ rankSlug }) => queueRank(rankSlug, { direct: true }));
     } catch (error) {
+      lookupFailed = true;
       console.error("[PERMISSIONS] Failed to fetch primary group:", error);
     }
   }
@@ -816,6 +824,7 @@ export async function getUserPermissions(userData = {}) {
         groupNodeRows.push({ permission, value });
       });
     } catch (error) {
+      lookupFailed = true;
       console.error(
         `[PERMISSIONS] Failed to fetch permissions for groups [${currentBatch.join(", ")}]:`,
         error
@@ -839,6 +848,7 @@ export async function getUserPermissions(userData = {}) {
     knownNodes: listAllNodes(),
   });
   permissions.userRanks = directRankOrder;
+  permissions.lookupFailed = lookupFailed;
 
   return permissions;
 }

@@ -22,13 +22,18 @@
  * interaction cookies end to end.
  */
 
+import { createRequire } from "module";
 import { getOidcProvider } from "../controllers/oidcController.js";
 import { resolveStaffStatus } from "../lib/oidc/accounts.mjs";
 import { explainDenial } from "../lib/oidc/denial.mjs";
 import { getUserPermissions } from "../controllers/userController.js";
 import { hasPermission as holdsNode } from "../lib/discord/permissions.mjs";
 import { MCP_PERMISSION_NODE, mcpClientId } from "../lib/mcp/config.mjs";
+import { staffNeedSecondStep } from "../lib/twoFactor.mjs";
 import { applyGrantScopes } from "../lib/mcp/oidcConfig.mjs";
+
+const require = createRequire(import.meta.url);
+const features = require("../lib/config/features.cjs");
 
 const MOUNT = "/oidc";
 
@@ -92,6 +97,15 @@ export function registerOidcInteractions(instance) {
       reply.raw.writeHead(403, { "content-type": "text/html; charset=utf-8" });
       const why = explainDenial(status, { product: isMcp ? "Connecting Claude to Zander" : "Compass" });
       reply.raw.end(page("Staff only", why.summary, { reasons: why.reasons, footer: why.footer }));
+      return;
+    }
+
+    // Became staff after signing in with only a password: sign in again, this
+    // time with a second step.
+    if (sessionUser.withoutSecondStep && staffNeedSecondStep(await getUserPermissions(status.user), features)) {
+      await req.session.destroy();
+      reply.raw.writeHead(302, { Location: `/login?returnTo=${encodeURIComponent(`/oidc/interaction/${uid}`)}` });
+      reply.raw.end();
       return;
     }
 

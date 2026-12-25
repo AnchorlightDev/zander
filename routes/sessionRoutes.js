@@ -36,7 +36,7 @@ import {
   verifyLoginCode,
 } from "../controllers/twoFactorController.js";
 import { checkRateLimit, hitBucket } from "../lib/rateLimiter.mjs";
-import { staffNeedSecondStep } from "../lib/twoFactor.mjs";
+import { staffMayNeedSecondStep, staffNeedSecondStep } from "../lib/twoFactor.mjs";
 import { hasStaffFlag } from "../lib/permissions/staffFlag.mjs";
 import { isSafeLocalPath } from "../lib/safeLocalPath.mjs";
 import crypto from "crypto";
@@ -204,7 +204,7 @@ export default function sessionSiteRoute(
   /** Which second step this account needs after its password: "app", "email" or null. */
   async function secondStepFor(user) {
     if (await getTwoFactor(user.userId)) return "app";
-    return staffNeedSecondStep(await getUserPermissions(user), features) ? "email" : null;
+    return staffMayNeedSecondStep(await getUserPermissions(user), features) ? "email" : null;
   }
 
   /** Email a sign-in code. False when too many were sent to this account lately. */
