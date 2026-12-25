@@ -61,7 +61,7 @@
 
           <div class="mb-3 position-relative">
             <label for="shipAddress1" class="form-label">Address line 1</label>
-            <input type="text" class="form-control" id="shipAddress1" name="shipAddress1" required maxlength="190"
+            <input type="text" class="form-control" id="shipAddress1" name="shipAddress1" data-autocomplete-results="#addressSuggestions" required maxlength="190"
                    autocomplete="off" placeholder="Start typing your address...">
             <div id="addressSuggestions" class="list-group position-absolute w-100 shadow" style="z-index:1050; max-height:220px; overflow-y:auto; display:none;"></div>
           </div>
@@ -150,10 +150,6 @@
     debounce = setTimeout(function () { search(q); }, 350);
   });
 
-  input.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") hide();
-  });
-
   document.addEventListener("click", function (e) {
     if (!input.contains(e.target) && !list.contains(e.target)) hide();
   });
@@ -231,5 +227,6 @@
   }
 })();
 </script>
+<script src="/js/userAutocomplete.js"></script>
 
 <%- include("../../modules/footer.ejs") %>

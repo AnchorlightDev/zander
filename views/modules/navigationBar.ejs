@@ -35,12 +35,12 @@
                                 <a class="nav-link dropdown-toggle<%= item.children.some(function (c) { return c.active; }) ? ' active' : '' %>" href="#" id="navMenu<%= index %>" role="button" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><% if (item.icon) { %><i class="<%= item.icon %> me-1"></i><% } %><%= item.label %></a>
                                 <div class="dropdown-menu" aria-labelledby="navMenu<%= index %>">
                                     <% item.children.forEach(function (child) { %>
-                                        <a class="dropdown-item<%= child.active ? ' active' : '' %>" href="<%= child.url %>"<% if (child.newTab) { %> target="_blank" rel="noopener noreferrer"<% } %>><% if (child.icon) { %><i class="<%= child.icon %> me-1"></i><% } %><%= child.label %></a>
+                                        <a class="dropdown-item<%= child.active ? ' active' : '' %>" href="<%= child.url %>"<% if (child.active) { %> aria-current="page"<% } %><% if (child.newTab) { %> target="_blank" rel="noopener noreferrer"<% } %>><% if (child.icon) { %><i class="<%= child.icon %> me-1"></i><% } %><%= child.label %></a>
                                     <% }) %>
                                 </div>
                             </li>
                         <% } else if (item.url) { %>
-                            <li class="nav-item"><a class="nav-link<%= item.active ? ' active' : '' %>" href="<%= item.url %>"<% if (item.newTab) { %> target="_blank" rel="noopener noreferrer"<% } %>><% if (item.icon) { %><i class="<%= item.icon %> me-1"></i><% } %><%= item.label %></a></li>
+                            <li class="nav-item"><a class="nav-link<%= item.active ? ' active' : '' %>" href="<%= item.url %>"<% if (item.active) { %> aria-current="page"<% } %><% if (item.newTab) { %> target="_blank" rel="noopener noreferrer"<% } %>><% if (item.icon) { %><i class="<%= item.icon %> me-1"></i><% } %><%= item.label %></a></li>
                         <% } %>
                     <% }) %>
 
@@ -49,7 +49,7 @@
                     <% } %>
                     <% if (req.session?.user) { %>
                         <li class="nav-item dropdown">
-                            <a class="nav-link dropdown-toggle position-relative" href="#" id="notificationDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                            <a class="nav-link dropdown-toggle position-relative" href="#" id="notificationDropdown" role="button" aria-label="Notifications, <%= req.notifications?.unreadCount || 0 %> unread" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                                 <i class="fas fa-bell"></i>
                                 <% if (req.notifications?.unreadCount) { %>
                                     <span class="badge bg-danger position-absolute top-0 start-100 translate-middle"><%= req.notifications.unreadCount %></span>
@@ -95,7 +95,7 @@
                         </li>
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" href="#" id="dropdown02" role="button" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                                <img style="padding-inline-end: 5px;" src="<%= req.session.user.profilePicture %>" height="20px" draggable="false">
+                                <img style="padding-inline-end: 5px;" src="<%= req.session.user.profilePicture %>" height="20px" alt="" draggable="false">
                                 <%= req.session.user.username %>
                                 <i class="icofont-thin-down"></i>
                             </a>

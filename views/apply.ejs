@@ -36,7 +36,7 @@
 
                     <!-- <%= application.displayName %> Modal -->
                     <% if (!applicationOpen) { %>
-                      <a href="#" target="_blank"><button type="button" class="btn btn-danger" disabled>Closed</button></a>
+                      <button type="button" class="btn btn-danger" disabled>Closed</button>
                     <% } else { %>
                       <!-- Updated data-target with unique ID -->
                       <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-<%= application.applicationId %>">Apply</button>
@@ -65,15 +65,15 @@
                                   && Number(application.linkedFormStatus) === 1;
                               %>
                               <% if (!applicationOpen) { %>
-                                <a href="#" target="_blank"><button type="button" class="btn btn-danger" disabled>Applications Closed</button></a>
+                                <button type="button" class="btn btn-danger" disabled>Applications Closed</button>
                               <% } else if (linkedFormUsable) { %>
-                                <a href="/forms/<%= application.linkedFormSlug %>"><button type="button" class="btn btn-info">Apply</button></a>
+                                <a href="/forms/<%= application.linkedFormSlug %>" class="btn btn-info">Apply</a>
                                 <small>Upon clicking Apply, you will be taken to the application form.</small>
                               <% } else if (usesLinkedForm) { %>
                                 <button type="button" class="btn btn-danger" disabled>Currently Unavailable</button>
                                 <small>This application form is not accepting responses right now. Please check back later.</small>
                               <% } else if (application.redirectUrl) { %>
-                                <a href="<%= application.redirectUrl %>" target="_blank"><button type="button" class="btn btn-info">Apply</button></a>
+                                <a href="<%= application.redirectUrl %>" target="_blank" class="btn btn-info">Apply</a>
                                 <small>Upon clicking Apply, you will be redirected to an external site.</small>
                               <% } else { %>
                                 <button type="button" class="btn btn-danger" disabled>Currently Unavailable</button>

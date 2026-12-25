@@ -11,7 +11,7 @@ const hasBody = !isDiscord;
 const isSent = ann.status === 'sent';
 %>
 <div class="announcement-row border rounded p-3 mb-2 position-relative<%= isSent ? ' ann-locked' : '' %>" data-id="<%= ann.id || '' %>">
-    <button type="button" class="btn btn-xs btn-danger position-absolute top-0 end-0 m-2 remove-announcement">×</button>
+    <button aria-label="Remove announcement" type="button" class="btn btn-xs btn-danger position-absolute top-0 end-0 m-2 remove-announcement">×</button>
     <% if (isSent) { %>
     <div class="small mb-2"><span class="badge bg-success">Sent</span> <span class="text-muted">Already sent, so it can't be changed. Remove it to take down a MOTD or banner it put up.</span></div>
     <% } else if (ann.status === 'failed') { %>

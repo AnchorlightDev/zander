@@ -99,7 +99,7 @@
                     <% if (canManage) { %>
                       <form method="post" action="/dashboard/finance/transactions/<%= tx.transactionId %>/delete" class="d-inline"
                             onsubmit="return confirm('Delete this transaction?')">
-                        <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
+                        <button aria-label="Delete" type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
                       </form>
                     <% } %>
                   </td>
@@ -125,7 +125,7 @@
           <nav aria-label="Transaction pagination">
             <ul class="pagination justify-content-center">
               <li class="page-item <%= page <= 1 ? 'disabled' : '' %>">
-                <a class="page-link" href="<%= buildPageUrl(page - 1) %>"><i class="fa-solid fa-chevron-left"></i></a>
+                <a aria-label="Previous page" class="page-link" href="<%= buildPageUrl(page - 1) %>"><i class="fa-solid fa-chevron-left"></i></a>
               </li>
               <% for (let i = 1; i <= totalPages; i++) { %>
                 <li class="page-item <%= i === page ? 'active' : '' %>">
@@ -133,7 +133,7 @@
                 </li>
               <% } %>
               <li class="page-item <%= page >= totalPages ? 'disabled' : '' %>">
-                <a class="page-link" href="<%= buildPageUrl(page + 1) %>"><i class="fa-solid fa-chevron-right"></i></a>
+                <a aria-label="Next page" class="page-link" href="<%= buildPageUrl(page + 1) %>"><i class="fa-solid fa-chevron-right"></i></a>
               </li>
             </ul>
           </nav>

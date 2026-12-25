@@ -4190,10 +4190,10 @@ summary:focus-visible,
 
 /* Dropdowns: the rules above only reveal a menu on :hover, so a menu opened
    from the keyboard (Bootstrap adds .show on Enter/Space/tap) stayed
-   invisible and its items unfocusable. Reveal it when open or when focus is
-   inside it, the same way hover does. */
-.dropdown .dropdown-menu.show,
-.dropdown:focus-within .dropdown-menu {
+   invisible and its items unfocusable. Not tied to :focus-within: Escape puts
+   focus back on the toggle, which would keep the menu open, and Tab would have
+   to walk through every item of every menu. */
+.dropdown .dropdown-menu.show {
   opacity: 1;
   visibility: visible;
   top: 115%;

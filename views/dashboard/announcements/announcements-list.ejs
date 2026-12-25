@@ -86,18 +86,18 @@
                     <form method="post" action="/dashboard/announcements/move" class="d-inline">
                       <input type="hidden" name="id" value="<%= frame.announcementId %>">
                       <input type="hidden" name="returnTo" value="/dashboard/announcements?platform=hologram&group=<%= encodeURIComponent(f.group) %>">
-                      <button type="submit" name="direction" value="up" class="btn btn-sm btn-outline-secondary" <%= i === 0 ? "disabled" : "" %>><i class="fas fa-arrow-up"></i></button>
-                      <button type="submit" name="direction" value="down" class="btn btn-sm btn-outline-secondary" <%= i === frames.length - 1 ? "disabled" : "" %>><i class="fas fa-arrow-down"></i></button>
+                      <button aria-label="Move up" type="submit" name="direction" value="up" class="btn btn-sm btn-outline-secondary" <%= i === 0 ? "disabled" : "" %>><i class="fas fa-arrow-up"></i></button>
+                      <button aria-label="Move down" type="submit" name="direction" value="down" class="btn btn-sm btn-outline-secondary" <%= i === frames.length - 1 ? "disabled" : "" %>><i class="fas fa-arrow-down"></i></button>
                     </form>
                   </td>
                   <td style="font-family:monospace;max-width:420px;word-break:break-word;"><%= frame.colourMessageFormat || frame.body || "" %></td>
                   <td><span class="badge bg-<%= frame.enabled ? "success" : "warning" %>"><%= frame.enabled ? "Enabled" : "Disabled" %></span></td>
                   <td>
-                    <a href="/dashboard/announcements/edit?postId=<%= frame.postId %>" class="btn btn-sm btn-outline-primary"><i class="fas fa-pen"></i></a>
+                    <a aria-label="Edit" href="/dashboard/announcements/edit?postId=<%= frame.postId %>" class="btn btn-sm btn-outline-primary"><i class="fas fa-pen"></i></a>
                     <form method="post" action="/dashboard/announcements/delete" class="d-inline" onsubmit="return confirm('Delete this frame and its post?');">
                       <input type="hidden" name="postId" value="<%= frame.postId %>">
                       <input type="hidden" name="returnTo" value="/dashboard/announcements?platform=hologram&group=<%= encodeURIComponent(f.group) %>">
-                      <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
+                      <button aria-label="Delete" type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
                     </form>
                   </td>
                 </tr>
@@ -147,7 +147,7 @@
                         </form>
                         <form method="post" action="/dashboard/announcements/delete" class="d-inline" onsubmit="return confirm('Delete this post and all its platform rows?');">
                           <input type="hidden" name="postId" value="<%= post.postId %>">
-                          <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
+                          <button aria-label="Delete" type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
                         </form>
                       </div>
                     </div>

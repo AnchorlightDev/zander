@@ -59,7 +59,7 @@
                       <input type="hidden" name="id" value="<%= j.id %>"><input type="hidden" name="enabled" value="<%= j.enabled ? "0" : "1" %>">
                       <button class="btn btn-sm btn-outline-secondary" title="<%= j.enabled ? "Disable" : "Enable" %>"><i class="fas fa-power-off"></i></button>
                     </form>
-                    <a href="/dashboard/scheduler/edit?id=<%= j.id %>" class="btn btn-sm btn-outline-primary"><i class="fas fa-pen"></i></a>
+                    <a aria-label="Edit" href="/dashboard/scheduler/edit?id=<%= j.id %>" class="btn btn-sm btn-outline-primary"><i class="fas fa-pen"></i></a>
                     <form method="post" action="/dashboard/scheduler/runnow" class="d-inline" onsubmit="return confirm('Run \'<%= j.title %>\' now?');">
                       <input type="hidden" name="id" value="<%= j.id %>"><button class="btn btn-sm btn-outline-warning" title="Run now"><i class="fas fa-play"></i></button>
                     </form>
@@ -67,7 +67,7 @@
                       <input type="hidden" name="id" value="<%= j.id %>"><button class="btn btn-sm btn-outline-secondary" title="Duplicate"><i class="fas fa-copy"></i></button>
                     </form>
                     <form method="post" action="/dashboard/scheduler/delete" class="d-inline" onsubmit="return confirm('Delete this job?');">
-                      <input type="hidden" name="id" value="<%= j.id %>"><button class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
+                      <input type="hidden" name="id" value="<%= j.id %>"><button aria-label="Delete" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
                     </form>
                   </td>
                 </tr>

@@ -56,9 +56,9 @@
                   <div class="d-flex gap-2 align-items-center flex-wrap">
                     <label for="rank-img-file" class="btn btn-outline-secondary btn-sm mb-0" style="cursor:pointer">
                       <i class="fas fa-upload me-1"></i>Upload image
+                      <input type="file" id="rank-img-file"
+                             accept="image/png,image/jpeg,image/gif,image/webp" class="visually-hidden">
                     </label>
-                    <input type="file" id="rank-img-file"
-                           accept="image/png,image/jpeg,image/gif,image/webp" class="d-none">
                     <span id="rank-img-status" class="small"></span>
                   </div>
                   <div class="form-text">Upload PNG, JPG, GIF or WebP (max 8 MB).</div>
@@ -230,6 +230,7 @@
       var removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'btn btn-sm btn-outline-danger flex-shrink-0';
+      removeBtn.setAttribute('aria-label', 'Remove price');
       removeBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
       removeBtn.addEventListener('click', function() {
         selectedPriceIds.splice(i, 1);
@@ -286,7 +287,7 @@
     row.innerHTML =
       '<span class="text-muted" style="font-size:0.8rem;"><i class="fa-solid fa-grip-vertical"></i></span>' +
       '<input type="text" class="form-control form-control-sm perk-input" value="' + escHtml(perk) + '" placeholder="Perk description">' +
-      '<button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0 perk-remove"><i class="fa-solid fa-times"></i></button>';
+      '<button aria-label="Remove" type="button" class="btn btn-sm btn-outline-danger flex-shrink-0 perk-remove"><i class="fa-solid fa-times"></i></button>';
     row.querySelector('.perk-remove').addEventListener('click', function() {
       row.remove();
       syncPerksJson();

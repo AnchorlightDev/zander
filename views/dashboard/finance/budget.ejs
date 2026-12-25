@@ -87,7 +87,7 @@
                   <% if (canManage) { %>
                     <td class="text-end">
                       <div class="d-flex gap-1 justify-content-end">
-                        <button type="button" class="btn btn-sm btn-outline-warning"
+                        <button aria-label="Edit" type="button" class="btn btn-sm btn-outline-warning"
                                 data-bs-toggle="modal" data-bs-target="#editBudgetModal"
                                 data-id="<%= item.budgetId %>"
                                 data-category-id="<%= item.categoryId %>"
@@ -98,7 +98,7 @@
                         </button>
                         <form method="post" action="/dashboard/finance/budget/<%= item.budgetId %>/delete" class="d-inline"
                               onsubmit="return confirm('Delete this budget entry?')">
-                          <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
+                          <button aria-label="Delete" type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
                         </form>
                       </div>
                     </td>

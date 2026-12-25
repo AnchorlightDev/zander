@@ -97,13 +97,13 @@
                         </form>
                       </td>
                       <td class="text-end">
-                        <a href="/dashboard/rank-catalog/<%= entry.id %>/edit" class="btn btn-sm btn-outline-secondary me-1">
+                        <a aria-label="Edit" href="/dashboard/rank-catalog/<%= entry.id %>/edit" class="btn btn-sm btn-outline-secondary me-1">
                           <i class="fa-solid fa-pencil fa-fw"></i>
                         </a>
                         <form method="post" action="/dashboard/rank-catalog/<%= entry.id %>/delete" class="d-inline"
                               data-confirm="Delete <%= entry.displayName %>?"
                               onsubmit="return confirm(this.dataset.confirm)">
-                          <button type="submit" class="btn btn-sm btn-outline-danger">
+                          <button aria-label="Delete" type="submit" class="btn btn-sm btn-outline-danger">
                             <i class="fa-solid fa-trash fa-fw"></i>
                           </button>
                         </form>

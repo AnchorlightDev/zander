@@ -35,7 +35,7 @@
                                 <td><%= vault.displayName %></td>
                                 <td>
                                     <div class="btn-group">
-                                        <a href="/dashboard/vault/edit?vaultId=<%= vault.vaultId %>"><button class="btn btn-sm btn-warning" type="button">Edit</button></a>
+                                        <a href="/dashboard/vault/edit?vaultId=<%= vault.vaultId %>" class="btn btn-sm btn-warning">Edit</a>
 
                                         <form action="<%= process.env.siteAddress %>/redirect/vault/delete" method="post">
                                             <input type="hidden" name="vaultId" value="<%= vault.vaultId %>">

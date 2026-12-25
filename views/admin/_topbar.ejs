@@ -32,7 +32,7 @@
 
       <% if (_user) { %>
         <!-- Reference drawer toggle -->
-        <button class="ab-item" id="refDrawerToggle" type="button"
+        <button class="ab-item" id="refDrawerToggle" type="button" aria-label="Reference"
                 title="Reference — placeholders, API endpoints &amp; more"
                 aria-controls="refDrawer" aria-expanded="false">
           <i class="fas fa-book-open" aria-hidden="true"></i>
@@ -42,7 +42,7 @@
 
         <!-- Notification bell -->
         <% if (req.notifications?.unreadCount) { %>
-          <a class="ab-item" href="/notifications" title="<%= req.notifications.unreadCount %> unread notifications">
+          <a class="ab-item" href="/notifications" aria-label="<%= req.notifications.unreadCount %> unread notifications" title="<%= req.notifications.unreadCount %> unread notifications">
             <i class="fas fa-bell" aria-hidden="true"></i>
             <span class="badge bg-danger" style="font-size:10px;padding:2px 5px;">
               <%= req.notifications.unreadCount %>
@@ -60,12 +60,12 @@
           <span class="d-none d-sm-inline"><%= _user.username %></span>
         </a>
 
-        <a class="ab-item" href="/auth/refresh-session" title="Re-sync your permissions from LuckPerms">
+        <a class="ab-item" href="/auth/refresh-session" aria-label="Refresh Perms" title="Re-sync your permissions from LuckPerms">
           <i class="fas fa-sync-alt" aria-hidden="true"></i>
           <span class="d-none d-sm-inline">Refresh Perms</span>
         </a>
 
-        <a class="ab-item" href="/logout">
+        <a class="ab-item" href="/logout" aria-label="Logout">
           <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
           <span class="d-none d-sm-inline">Logout</span>
         </a>

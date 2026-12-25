@@ -52,12 +52,12 @@
                       </td>
                       <% if (canManage) { %>
                         <td class="text-end">
-                          <button type="button" class="btn btn-sm btn-outline-primary me-1" data-bs-toggle="modal" data-bs-target="#editCategoryModal-<%= cat.categoryId %>">
+                          <button aria-label="Edit" type="button" class="btn btn-sm btn-outline-primary me-1" data-bs-toggle="modal" data-bs-target="#editCategoryModal-<%= cat.categoryId %>">
                             <i class="fa-solid fa-pen"></i>
                           </button>
                           <form method="post" action="/dashboard/finance/settings/categories/<%= cat.categoryId %>/delete" class="d-inline"
                                 onsubmit="return confirm('Delete category <%= (cat.name||'').replace(/'/g,'&#39;') %>?')">
-                            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
+                            <button aria-label="Delete" type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
                           </form>
                         </td>
                       <% } %>

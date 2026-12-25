@@ -153,7 +153,7 @@
                                       data-ledger="<%= (acc.ledgerBalanceCents / 100).toFixed(2) %>">
                                 <i class="fa-solid fa-pen-to-square me-1"></i>Set balance
                               </button>
-                              <button type="button" class="btn btn-sm btn-outline-secondary js-edit-account"
+                              <button aria-label="Edit account" type="button" class="btn btn-sm btn-outline-secondary js-edit-account"
                                       data-bs-toggle="modal" data-bs-target="#editAccountModal"
                                       data-account-id="<%= acc.accountId %>"
                                       data-name="<%= acc.name %>"
@@ -320,7 +320,7 @@
                                         onsubmit="return confirm('Delete this one-off item?')">
                                     <input type="hidden" name="year" value="<%= selectedYear %>">
                                     <input type="hidden" name="month" value="<%= selectedMonth %>">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
+                                    <button aria-label="Delete" type="submit" class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
                                   </form>
                                 <% } else { %>
                                   <button type="button" class="btn btn-sm btn-outline-primary"
@@ -439,7 +439,7 @@
               <div class="d-flex align-items-center gap-2 mt-2">
                 <span class="budget-icon-preview d-none fs-4"></span>
                 <img class="budget-image-preview d-none rounded" alt="Budget icon preview" style="width:48px;height:48px;object-fit:cover;">
-                <label class="btn btn-sm btn-outline-secondary mb-0"><i class="fa-solid fa-upload me-1"></i>Upload icon<input type="file" class="budget-icon-file d-none" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+                <label class="btn btn-sm btn-outline-secondary mb-0"><i class="fa-solid fa-upload me-1"></i>Upload icon<input type="file" class="budget-icon-file visually-hidden" accept="image/png,image/jpeg,image/gif,image/webp"></label>
                 <button type="button" class="btn btn-sm btn-outline-danger budget-icon-image-remove d-none">Remove upload</button>
                 <span class="budget-icon-status small"></span>
               </div>
@@ -527,7 +527,7 @@
               <div class="d-flex align-items-center gap-2 mt-2">
                 <span class="budget-icon-preview d-none fs-4"></span>
                 <img class="budget-image-preview d-none rounded" alt="Budget icon preview" style="width:48px;height:48px;object-fit:cover;">
-                <label class="btn btn-sm btn-outline-secondary mb-0"><i class="fa-solid fa-upload me-1"></i>Upload icon<input type="file" class="budget-icon-file d-none" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+                <label class="btn btn-sm btn-outline-secondary mb-0"><i class="fa-solid fa-upload me-1"></i>Upload icon<input type="file" class="budget-icon-file visually-hidden" accept="image/png,image/jpeg,image/gif,image/webp"></label>
                 <button type="button" class="btn btn-sm btn-outline-danger budget-icon-image-remove d-none">Remove upload</button>
                 <span class="budget-icon-status small"></span>
               </div>
@@ -660,7 +660,7 @@
               <div class="d-flex align-items-center gap-2 mt-2">
                 <span class="budget-icon-preview d-none fs-4"></span>
                 <img class="budget-image-preview d-none rounded" alt="Budget icon preview" style="width:48px;height:48px;object-fit:cover;">
-                <label class="btn btn-sm btn-outline-secondary mb-0"><i class="fa-solid fa-upload me-1"></i>Upload icon<input type="file" class="budget-icon-file d-none" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+                <label class="btn btn-sm btn-outline-secondary mb-0"><i class="fa-solid fa-upload me-1"></i>Upload icon<input type="file" class="budget-icon-file visually-hidden" accept="image/png,image/jpeg,image/gif,image/webp"></label>
                 <button type="button" class="btn btn-sm btn-outline-danger budget-icon-image-remove d-none">Remove upload</button>
                 <span class="budget-icon-status small"></span>
               </div>

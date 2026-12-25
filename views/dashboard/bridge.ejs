@@ -170,7 +170,7 @@
                         </td>
                         <td class="text-muted small"><%= moment(routine.updatedAt || routine.createdAt).fromNow() %></td>
                         <td class="text-end">
-                          <button type="button" class="btn btn-sm btn-outline-secondary"
+                          <button aria-label="Edit" type="button" class="btn btn-sm btn-outline-secondary"
                                   data-routine-edit="<%= routine.routineSlug %>"
                                   data-bs-toggle="modal" data-bs-target="#routineBuilderModal">
                             <i class="fa-solid fa-pencil fa-fw"></i>
@@ -337,7 +337,7 @@
       <form method="post" action="<%= process.env.siteAddress %>/redirect/bridge/command/add" id="singleCommandForm">
         <div class="modal-header">
           <h5 class="modal-title" id="singleCommandModalLabel"><i class="fa-solid fa-terminal me-2"></i>Queue a command</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button aria-label="Close" type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <div class="row g-3">
@@ -386,7 +386,7 @@
       <form method="post" action="<%= process.env.siteAddress %>/redirect/bridge/command/add" id="bulkCommandForm">
         <div class="modal-header">
           <h5 class="modal-title" id="bulkCommandModalLabel"><i class="fa-solid fa-list me-2"></i>Queue multiple commands</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button aria-label="Close" type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <div class="row g-3">
@@ -438,7 +438,7 @@
       <form method="post" action="<%= process.env.siteAddress %>/redirect/bridge/routine/run" id="runRoutineForm">
         <div class="modal-header">
           <h5 class="modal-title" id="runRoutineModalLabel"><i class="fa-solid fa-play me-2"></i>Run a routine</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button aria-label="Close" type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <div class="row g-3">
@@ -491,7 +491,7 @@
       <form method="post" action="<%= process.env.siteAddress %>/redirect/bridge/routine/save" id="routineBuilderForm">
         <div class="modal-header">
           <h5 class="modal-title" id="routineBuilderModalLabel"><i class="fa-solid fa-pen-to-square me-2"></i>Routine builder</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button aria-label="Close" type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
 
@@ -565,7 +565,7 @@
       <form method="post" action="<%= process.env.siteAddress %>/redirect/bridge/queue/clear">
         <div class="modal-header">
           <h5 class="modal-title" id="queueClearModalLabel"><i class="fa-solid fa-trash me-2"></i>Clear tasks</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button aria-label="Close" type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <p class="text-muted small mb-3">Filters are optional and can be combined. Leave all blank to clear every task in the queue.</p>
@@ -606,7 +606,7 @@
       <form method="post" action="<%= process.env.siteAddress %>/redirect/bridge/task/report" id="reportTaskForm">
         <div class="modal-header">
           <h5 class="modal-title" id="reportTaskModalLabel"><i class="fa-solid fa-flag me-2"></i>Report a task</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <button aria-label="Close" type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
           <div class="row g-3">

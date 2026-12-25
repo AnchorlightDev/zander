@@ -1833,6 +1833,15 @@ summary:focus-visible,
   box-shadow: 0 0 0 5px #fff !important;
 }
 
+/* Upload buttons: the file input is visually hidden inside its label, so the
+   label shows the ring for it. */
+label.btn { position: relative; }
+label.btn:has(input[type="file"]:focus-visible) {
+  outline: 3px solid #0b57d0;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #fff;
+}
+
 /* Programmatic focus targets (the skip-link target, dialogs focused on
    open) are not controls, so they get no ring. */
 .skip-target:focus,

@@ -59,14 +59,14 @@
     %>
 
     <% if (_hasTabs) { %>
-      <ul class="nav nav-pills mb-4 flex-nowrap overflow-auto ws-category-tabs" role="tablist">
-        <li class="nav-item" role="presentation">
-          <button class="nav-link active" type="button" role="tab" data-ws-filter="all">All</button>
+      <ul class="nav nav-pills mb-4 flex-nowrap overflow-auto ws-category-tabs" aria-label="Filter by category">
+        <li class="nav-item">
+          <button class="nav-link active" type="button" aria-pressed="true" data-ws-filter="all">All</button>
         </li>
         <% _groups.forEach(function (group, groupIdx) { %>
           <% if (group.displayName) { %>
-            <li class="nav-item" role="presentation">
-              <button class="nav-link" type="button" role="tab" data-ws-filter="cat-<%= groupIdx %>"><%= group.displayName %></button>
+            <li class="nav-item">
+              <button class="nav-link" type="button" aria-pressed="false" data-ws-filter="cat-<%= groupIdx %>"><%= group.displayName %></button>
             </li>
           <% } %>
         <% }) %>
@@ -485,8 +485,10 @@
   var sections = document.querySelectorAll("[data-ws-category]");
   tabs.forEach(function (tab) {
     tab.addEventListener("click", function () {
-      tabs.forEach(function (t) { t.classList.remove("active"); });
-      tab.classList.add("active");
+      tabs.forEach(function (t) {
+        t.classList.toggle("active", t === tab);
+        t.setAttribute("aria-pressed", String(t === tab));
+      });
       var filter = tab.dataset.wsFilter;
       sections.forEach(function (sec) {
         if (filter === "all" || sec.dataset.wsCategory === filter) {

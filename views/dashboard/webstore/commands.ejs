@@ -95,14 +95,14 @@
                         </td>
                         <% if (canManage) { %>
                           <td class="text-end pe-2">
-                            <a href="/dashboard/webstore/commands/<%= cmd.commandId %>/edit"
+                            <a aria-label="Edit" href="/dashboard/webstore/commands/<%= cmd.commandId %>/edit"
                                class="btn btn-xs btn-outline-secondary py-0 px-1 me-1" style="font-size:0.75rem;">
                               <i class="fa-solid fa-pencil fa-fw"></i>
                             </a>
                             <form method="post" action="/dashboard/webstore/commands/<%= cmd.commandId %>/delete"
                                   class="d-inline"
                                   onsubmit="return confirm('Delete this command? This cannot be undone.')">
-                              <button type="submit" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:0.75rem;">
+                              <button aria-label="Delete" type="submit" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:0.75rem;">
                                 <i class="fa-solid fa-trash fa-fw"></i>
                               </button>
                             </form>
@@ -159,14 +159,14 @@
                       <td><code class="small"><%= cmd.commandTemplate %></code></td>
                       <% if (canManage) { %>
                         <td class="text-end pe-2">
-                          <a href="/dashboard/webstore/commands/<%= cmd.commandId %>/edit"
+                          <a aria-label="Edit" href="/dashboard/webstore/commands/<%= cmd.commandId %>/edit"
                              class="btn btn-xs btn-outline-secondary py-0 px-1 me-1" style="font-size:0.75rem;">
                             <i class="fa-solid fa-pencil fa-fw"></i>
                           </a>
                           <form method="post" action="/dashboard/webstore/commands/<%= cmd.commandId %>/delete"
                                 class="d-inline"
                                 onsubmit="return confirm('Delete this command? This cannot be undone.')">
-                            <button type="submit" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:0.75rem;">
+                            <button aria-label="Delete" type="submit" class="btn btn-xs btn-outline-danger py-0 px-1" style="font-size:0.75rem;">
                               <i class="fa-solid fa-trash fa-fw"></i>
                             </button>
                           </form>

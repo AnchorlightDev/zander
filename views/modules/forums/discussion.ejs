@@ -260,7 +260,8 @@
                      .forums-tpoll-track .sg{position:absolute;top:0;bottom:16px;border-right:1px solid #fff;cursor:pointer}
                      .forums-tpoll-track .sg.free{background:#198754}
                      .forums-tpoll-track .sg.maybe{background:#ffc107}
-                     .forums-tpoll-gridwrap{overflow-x:auto}
+                     .forums-tpoll [data-sid]:focus-visible{outline:3px solid #111 !important;outline-offset:-3px !important;box-shadow:inset 0 0 0 5px #fff !important}
+                    .forums-tpoll-gridwrap{overflow-x:auto}
                      .forums-tpoll-grid{border-collapse:collapse;width:100%;min-width:380px;user-select:none;touch-action:none}
                      .forums-tpoll-grid th,.forums-tpoll-grid td{border:1px solid #e3e6ea;text-align:center}
                      .forums-tpoll-grid thead th{padding:.4rem .4rem;font-size:.72rem;color:#57606a;background:#f6f8fa;white-space:nowrap}
@@ -300,7 +301,7 @@
                         <div class="forums-tpoll-tzbar">
                           <i class="fa-solid fa-earth-asia"></i>
                           <span>Showing times in <span class="fw-semibold" data-tz-name>...</span> (read from your browser)</span>
-                          <select class="form-select form-select-sm" data-tz-select></select>
+                          <select class="form-select form-select-sm" data-tz-select aria-label="Time zone"></select>
                         </div>
 
                         <% if (timePoll.expiresAt) { %>
@@ -313,24 +314,24 @@
                         <% if (currentUser && timePoll.viewerCanRespond) { %>
                           <div class="forums-tpoll-ctrls">
                             <div class="forums-tpoll-vtog" data-vtog>
-                              <button type="button" data-m="timeline" class="sel">Timeline</button>
-                              <button type="button" data-m="grid">Grid</button>
+                              <button type="button" data-m="timeline" class="sel" aria-pressed="true">Timeline</button>
+                              <button type="button" data-m="grid" aria-pressed="false">Grid</button>
                             </div>
                             <div class="forums-tpoll-brush" data-brush>
                               <span class="small text-muted">Paint:</span>
-                              <button type="button" class="forums-tpoll-bb sel" data-b="2"><span class="sq free"></span>Free</button>
-                              <% if (timePoll.allowMaybe) { %><button type="button" class="forums-tpoll-bb" data-b="1"><span class="sq maybe"></span>Maybe</button><% } %>
-                              <button type="button" class="forums-tpoll-bb" data-b="0"><span class="sq none"></span>Clear</button>
+                              <button type="button" class="forums-tpoll-bb sel" data-b="2" aria-pressed="true"><span class="sq free"></span>Free</button>
+                              <% if (timePoll.allowMaybe) { %><button type="button" class="forums-tpoll-bb" data-b="1" aria-pressed="false"><span class="sq maybe"></span>Maybe</button><% } %>
+                              <button type="button" class="forums-tpoll-bb" data-b="0" aria-pressed="false"><span class="sq none"></span>Clear</button>
                             </div>
                           </div>
-                          <div data-respond-timeline></div>
+                          <div data-respond-timeline role="group" aria-label="Your availability"></div>
                           <div data-respond-grid style="display:none"><div class="forums-tpoll-gridwrap" data-grid-host></div></div>
                           <p class="small text-muted mt-2 mb-2" data-respond-hint></p>
                           <form method="post" action="/forums/discussion/<%= discussion.discussionId %>/timepoll/respond" data-respond-form>
                             <input type="hidden" name="respondentTimeZone" data-tz-input>
                             <input type="hidden" name="marks" data-marks-input>
                             <button type="submit" class="btn btn-main btn-sm"><i class="fa-solid fa-check me-1"></i>Save my availability</button>
-                            <span class="small text-muted ms-2" data-count></span>
+                            <span class="small text-muted ms-2" data-count role="status"></span>
                           </form>
                           <hr>
                         <% } %>
@@ -339,7 +340,7 @@
                         <div class="row g-3">
                           <div class="col-lg-7">
                             <div class="forums-tpoll-gridwrap"><div data-heat-host></div></div>
-                            <% if (timePoll.showRespondents) { %><p class="small text-muted mt-1 mb-0" data-slot-detail>Click a slot to see who is free.</p><% } %>
+                            <% if (timePoll.showRespondents) { %><p class="small text-muted mt-1 mb-0" data-slot-detail aria-live="polite">Choose a slot to see who is free.</p><% } %>
                           </div>
                           <div class="col-lg-5">
                             <div class="small text-muted mb-1">Best times</div>
@@ -1172,11 +1173,52 @@
   const gridHost = root.querySelector('[data-grid-host]');
   const countEl = root.querySelector('[data-count]');
   function stCount() { let y = 0, m = 0; Object.values(myAvail).forEach((v) => { if (+v === 2) y++; else if (+v === 1) m++; }); if (countEl) countEl.textContent = y + ' free, ' + m + ' maybe'; }
-  function paint(el) { const id = el.dataset.sid; myAvail[id] = activeBrush; el.className = (el.classList.contains('sg') ? 'sg ' : 'c ') + ST[activeBrush]; stCount(); }
+  const STATE_LABEL = { 0: 'not marked', 1: 'maybe', 2: 'free' };
+  const markLabel = (when, s) => when + ', ' + STATE_LABEL[s];
+  function paint(el, value = activeBrush) { myAvail[el.dataset.sid] = value; el.className = (el.classList.contains('sg') ? 'sg ' : 'c ') + ST[value]; el.setAttribute('aria-label', markLabel(el.dataset.when, value)); stCount(); }
+
+  // Arrow keys, Home and End move between the slots in `host`, which is one tab
+  // stop. `rowSelector` finds a day (timeline) or a time (tables); up and down go
+  // to the slot nearest the same horizontal position in the next row.
+  // onActivate(cell, extend) runs on Space or Enter, and with extend = true when
+  // Shift is held while moving.
+  function enableSlotKeys(host, rowSelector, onActivate) {
+    const cellsIn = (row) => Array.from(row.querySelectorAll('[data-sid]'));
+    const centre = (el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
+    host.addEventListener('focusin', (e) => {
+      const cell = e.target.closest('[data-sid]');
+      if (!cell) return;
+      host.querySelectorAll('[data-sid][tabindex="0"]').forEach((el) => { el.tabIndex = -1; });
+      cell.tabIndex = 0;
+    });
+    host.addEventListener('keydown', (e) => {
+      const cell = e.target.closest('[data-sid]');
+      if (!cell || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onActivate(cell, false); return; }
+      const rows = Array.from(host.querySelectorAll(rowSelector)).filter((r) => r.querySelector('[data-sid]'));
+      const row = cell.closest(rowSelector), cells = cellsIn(row), i = cells.indexOf(cell);
+      let next;
+      if (e.key === 'ArrowLeft') next = cells[i - 1];
+      else if (e.key === 'ArrowRight') next = cells[i + 1];
+      else if (e.key === 'Home') next = cells[0];
+      else if (e.key === 'End') next = cells[cells.length - 1];
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        const target = rows[rows.indexOf(row) + (e.key === 'ArrowUp' ? -1 : 1)], x = centre(cell);
+        if (target) next = cellsIn(target).reduce((a, b) => (Math.abs(centre(b) - x) < Math.abs(centre(a) - x) ? b : a));
+      } else return;
+      e.preventDefault();
+      if (!next) return;
+      if (e.shiftKey && e.key.startsWith('Arrow')) { onActivate(cell, true); onActivate(next, true); }
+      next.focus();
+    });
+  }
+  function firstSlotTabbable(host) { const first = host.querySelector('[data-sid]'); if (first) first.tabIndex = 0; }
+  // Space on a slot that already has the chosen mark clears it.
+  function markSlot(cell, extend) { paint(cell, !extend && +myAvail[cell.dataset.sid] === activeBrush ? 0 : activeBrush); }
 
   function renderTimeline() {
     const z = zone(); const byDay = new Map();
-    slots.forEach((s) => { const p = parts(s.startUtc, z); if (!byDay.has(p.dayKey)) byDay.set(p.dayKey, { label: p.dayLabel, items: [] }); byDay.get(p.dayKey).items.push({ slotId: s.slotId, mins: p.mins }); });
+    slots.forEach((s) => { const p = parts(s.startUtc, z); if (!byDay.has(p.dayKey)) byDay.set(p.dayKey, { label: p.dayLabel, items: [] }); byDay.get(p.dayKey).items.push({ slotId: s.slotId, mins: p.mins, time: p.time }); });
     const days = [...byDay.keys()].sort(); let h = '';
     const trackW = Math.max(240, tlHost.clientWidth || 320);
     days.forEach((k) => {
@@ -1186,20 +1228,22 @@
       h += '<div class="forums-tpoll-day"><div class="forums-tpoll-daylabel">' + d.label + '</div><div class="forums-tpoll-track">';
       const hoursSpan = span / 60, pxPerHour = trackW / hoursSpan, labelStep = Math.max(1, Math.ceil(44 / pxPerHour));
       for (let t = start, hi = 0; t <= end; t += 60, hi++) { const left = (t - start) / span * 100; h += '<div class="tk" style="left:' + left + '%"></div>'; if (hi % labelStep === 0 || t === end) { const tx = left <= 2 ? '0' : (left >= 98 ? '-100%' : '-50%'); h += '<div class="kl" style="left:' + left + '%;transform:translateX(' + tx + ')">' + String(Math.floor(t / 60) % 24).padStart(2, '0') + ':00</div>'; } }
-      d.items.forEach((it) => { const left = (it.mins - start) / span * 100, w = TP.slotMinutes / span * 100, s = myAvail[it.slotId] || 0; h += '<div class="sg ' + ST[s] + '" data-sid="' + it.slotId + '" style="left:' + left + '%;width:' + w + '%"></div>'; });
+      d.items.forEach((it) => { const left = (it.mins - start) / span * 100, w = TP.slotMinutes / span * 100, s = myAvail[it.slotId] || 0; const when = d.label + ' ' + it.time; h += '<div class="sg ' + ST[s] + '" role="button" tabindex="-1" data-sid="' + it.slotId + '" data-when="' + when + '" aria-label="' + markLabel(when, s) + '" style="left:' + left + '%;width:' + w + '%"></div>'; });
       h += '</div></div>';
     });
     tlHost.innerHTML = h;
+    firstSlotTabbable(tlHost);
   }
   function renderRespondGrid() {
-    const z = zone(), L = layout(z); let h = '<table class="forums-tpoll-grid"><thead><tr><th class="rh"></th>';
+    const z = zone(), L = layout(z); let h = '<table class="forums-tpoll-grid" role="grid" aria-label="Your availability"><thead><tr><th class="rh"></th>';
     L.cols.forEach((c) => h += '<th>' + L.colLabel.get(c) + '</th>'); h += '</tr></thead><tbody>';
     L.rows.forEach((r) => {
       h += '<tr><th class="rh">' + L.rowLabel.get(r) + '</th>';
-      L.cols.forEach((c) => { const m = L.at[r + '|' + c]; if (!m) { h += '<td class="e"></td>'; } else { const s = myAvail[m.slotId] || 0; h += '<td class="c ' + ST[s] + '" data-sid="' + m.slotId + '"></td>'; } });
+      L.cols.forEach((c) => { const m = L.at[r + '|' + c]; if (!m) { h += '<td class="e"></td>'; } else { const s = myAvail[m.slotId] || 0; const when = m.dayLabel + ' ' + m.time; h += '<td class="c ' + ST[s] + '" tabindex="-1" data-sid="' + m.slotId + '" data-when="' + when + '" aria-label="' + markLabel(when, s) + '"></td>'; } });
       h += '</tr>';
     });
     h += '</tbody></table>'; gridHost.innerHTML = h;
+    firstSlotTabbable(gridHost);
   }
   function renderRespond() {
     if (!canRespond) return;
@@ -1207,7 +1251,7 @@
     root.querySelector('[data-respond-grid]').style.display = mode === 'grid' ? '' : 'none';
     if (mode === 'timeline') renderTimeline(); else renderRespondGrid();
     const hint = root.querySelector('[data-respond-hint]');
-    if (hint) hint.textContent = (mode === 'timeline' ? 'Drag across a day to mark a block. ' : 'Tap or drag across cells. ') + 'Times shown in ' + zone() + '.';
+    if (hint) hint.textContent = (mode === 'timeline' ? 'Drag across a day to mark a block. ' : 'Tap or drag across cells. ') + 'On a keyboard, move with the arrow keys and mark with Space, or hold Shift while moving to mark a block. Times shown in ' + zone() + '.';
     if (tzInput) tzInput.value = zone();
     stCount();
   }
@@ -1219,8 +1263,10 @@
     [tlHost, gridHost].forEach((c) => { if (!c) return; c.addEventListener('pointerdown', dStart); c.addEventListener('touchstart', dStart, { passive: false }); c.addEventListener('touchmove', (e) => { if (dragging) e.preventDefault(); }, { passive: false }); });
     window.addEventListener('pointermove', dMove); window.addEventListener('touchmove', dMove, { passive: false });
     window.addEventListener('pointerup', dEnd); window.addEventListener('touchend', dEnd);
-    root.querySelectorAll('[data-brush] .forums-tpoll-bb').forEach((b) => b.addEventListener('click', () => { root.querySelectorAll('[data-brush] .forums-tpoll-bb').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); activeBrush = +b.dataset.b; }));
-    root.querySelectorAll('[data-vtog] button').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.m; root.querySelectorAll('[data-vtog] button').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); renderRespond(); }));
+    root.querySelectorAll('[data-brush] .forums-tpoll-bb').forEach((b) => b.addEventListener('click', () => { root.querySelectorAll('[data-brush] .forums-tpoll-bb').forEach((x) => { x.classList.toggle('sel', x === b); x.setAttribute('aria-pressed', String(x === b)); }); activeBrush = +b.dataset.b; }));
+    root.querySelectorAll('[data-vtog] button').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.m; root.querySelectorAll('[data-vtog] button').forEach((x) => { x.classList.toggle('sel', x === b); x.setAttribute('aria-pressed', String(x === b)); }); renderRespond(); }));
+    enableSlotKeys(tlHost, '.forums-tpoll-track', markSlot);
+    enableSlotKeys(gridHost, 'tr', markSlot);
     const form = root.querySelector('[data-respond-form]');
     form.addEventListener('submit', () => { const marks = Object.keys(myAvail).filter((id) => +myAvail[id] > 0).map((id) => ({ slotId: +id, status: +myAvail[id] })); root.querySelector('[data-marks-input]').value = JSON.stringify(marks); if (tzInput) tzInput.value = zone(); });
   }
@@ -1231,16 +1277,17 @@
   const total = TP.totalRespondents || 0;
   function heatColor(score) { const t = total ? Math.max(0, Math.min(1, score / total)) : 0; if (t === 0) return '#ffffff'; const g = [25, 135, 84], b = [241, 243, 245]; const mix = b.map((v, k) => Math.round(v + (g[k] - v) * (0.2 + 0.8 * t))); return 'rgb(' + mix.join(',') + ')'; }
   function renderHeat() {
-    const z = zone(), L = layout(z); let h = '<table class="forums-tpoll-heat"><thead><tr><th class="rh"></th>';
+    const z = zone(), L = layout(z); let h = '<table class="forums-tpoll-heat"' + (TP.showRespondents ? ' role="grid"' : '') + ' aria-label="Results"><thead><tr><th class="rh"></th>';
     L.cols.forEach((c) => h += '<th>' + L.colLabel.get(c) + '</th>'); h += '</tr></thead><tbody>';
     L.rows.forEach((r) => {
       h += '<tr><th class="rh">' + L.rowLabel.get(r) + '</th>';
-      L.cols.forEach((c) => { const m = L.at[r + '|' + c]; if (!m) { h += '<td class="e"></td>'; return; } const slot = slots.find((s) => s.slotId === m.slotId); const score = slot.yes + 0.5 * slot.maybe; const dark = score > total * 0.5; h += '<td class="h" data-sid="' + m.slotId + '" title="' + slot.yes + ' free, ' + slot.maybe + ' maybe" style="background:' + heatColor(score) + ';color:' + (dark ? '#0b3d24' : '#8c959f') + '">' + (slot.yes || '') + '</td>'; });
+      L.cols.forEach((c) => { const m = L.at[r + '|' + c]; if (!m) { h += '<td class="e"></td>'; return; } const slot = slots.find((s) => s.slotId === m.slotId); const score = slot.yes + 0.5 * slot.maybe; const dark = score > total * 0.5; h += '<td class="h"' + (TP.showRespondents ? ' tabindex="-1"' : '') + ' data-sid="' + m.slotId + '" aria-label="' + m.dayLabel + ' ' + m.time + ', ' + slot.yes + ' free, ' + slot.maybe + ' maybe" title="' + slot.yes + ' free, ' + slot.maybe + ' maybe" style="background:' + heatColor(score) + ';color:' + (dark ? '#0b3d24' : '#8c959f') + '">' + (slot.yes || '') + '</td>'; });
       h += '</tr>';
     });
     h += '</tbody></table>'; heatHost.innerHTML = h;
-    if (TP.showRespondents) { heatHost.querySelectorAll('td.h[data-sid]').forEach((td) => td.addEventListener('click', () => showSlot(+td.dataset.sid))); }
+    if (TP.showRespondents) { firstSlotTabbable(heatHost); heatHost.querySelectorAll('td.h[data-sid]').forEach((td) => td.addEventListener('click', () => showSlot(+td.dataset.sid))); }
   }
+  if (TP.showRespondents) enableSlotKeys(heatHost, 'tr', (cell, extend) => { if (!extend) showSlot(+cell.dataset.sid); });
   function showSlot(slotId) {
     if (!slotDetail) return;
     const people = (TP.respondentsBySlot && TP.respondentsBySlot[slotId]) || [];

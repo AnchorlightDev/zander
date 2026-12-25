@@ -71,9 +71,9 @@
               <% } %>
             </span>
             <span>
-              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#editProfile<%= profile.profileId %>"><i class="fas fa-cog"></i></button>
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#editProfile<%= profile.profileId %>" aria-label="Edit profile"><i class="fas fa-cog"></i></button>
               <form method="POST" action="/dashboard/hero/profile/<%= profile.profileId %>/delete" class="d-inline" onsubmit="return confirm('Delete this profile and all its media?')">
-                <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
+                <button aria-label="Delete" type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
               </form>
             </span>
           </div>
