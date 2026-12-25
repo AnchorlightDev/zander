@@ -165,6 +165,16 @@ export async function withPoolTransaction(fn, targetPool = pool) {
 
 let dbHealthy = null;
 
+// Tests load this file with no database to reach. They switch the start-up
+// checks off (vitest.config.mjs), so no connection is attempted and no error
+// is logged after a test file has already finished.
+const startupChecks = process.env.DB_STARTUP_CHECKS !== "off";
+
+/** Open one connection at start-up, so a wrong address shows in the log straight away. */
+function checkAtStartup(targetPool, done) {
+  if (startupChecks) targetPool.getConnection(done);
+}
+
 export function isDbHealthy() {
   return dbHealthy;
 }
@@ -217,7 +227,7 @@ pool.on("error", (err) => {
 });
 
 // Initial connection probe
-pool.getConnection(function (err, connection) {
+checkAtStartup(pool, function (err, connection) {
   if (err) {
     dbHealthy = false;
     console.error(`[ERROR] [DB] There was an error connecting:\n ${err.stack}`);
@@ -230,7 +240,7 @@ pool.getConnection(function (err, connection) {
 
 // Periodic health check — keeps dbHealthy accurate after mid-session DB drops.
 const HEALTH_CHECK_INTERVAL_MS = 10_000;
-setInterval(() => {
+if (startupChecks) setInterval(() => {
   pool.getConnection((err, connection) => {
     if (err) {
       if (dbHealthy !== false) {
@@ -280,7 +290,7 @@ luckpermsPool.on("error", (err) => {
   console.error(`[ERROR] [DB] LuckPerms Pool Error: ${err.message}`);
 });
 
-luckpermsPool.getConnection(function (err, connection) {
+checkAtStartup(luckpermsPool, function (err, connection) {
   if (err) {
     console.error(`[ERROR] [DB] LuckPerms connection failed:\n ${err.stack}`);
     return;
@@ -324,7 +334,7 @@ quickshopPool.on("error", (err) => {
   console.error(`[ERROR] [DB] QuickShop Pool Error: ${err.message}`);
 });
 
-quickshopPool.getConnection(function (err, connection) {
+checkAtStartup(quickshopPool, function (err, connection) {
   if (err) {
     console.error(`[ERROR] [DB] QuickShop connection failed:\n ${err.stack}`);
     return;
@@ -368,7 +378,7 @@ punishmentsPool.on("error", (err) => {
   console.error(`[ERROR] [DB] Punishments Pool Error: ${err.message}`);
 });
 
-punishmentsPool.getConnection(function (err, connection) {
+checkAtStartup(punishmentsPool, function (err, connection) {
   if (err) {
     console.error(`[ERROR] [DB] Punishments connection failed:\n ${err.stack}`);
     return;

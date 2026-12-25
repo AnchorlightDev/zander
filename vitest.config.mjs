@@ -5,6 +5,10 @@ export default defineConfig({
     environment: "node",
     include: ["tests/**/*.test.mjs", "tests/**/*.test.js"],
     globals: false,
+    // No database is reachable in tests. Without this, every test file that
+    // loads the database code tries to connect, and an error logged after a
+    // quick file has finished fails the whole run.
+    env: { DB_STARTUP_CHECKS: "off" },
     // The suite pulls in heavy transitive imports (discord.js, @prisma/client,
     // fastify). On a cold module cache — a fresh CI runner, or the first run
     // after an install — that import phase can exceed the 5s default and fail
