@@ -19,6 +19,11 @@
   }
 %>
 
+<form action="/forums/search" method="get" role="search" class="input-group mb-3">
+  <input type="search" name="q" class="form-control" placeholder="Search the forums" aria-label="Search the forums" minlength="2" maxlength="100" required value="<%= typeof searchQuery !== 'undefined' ? searchQuery : '' %>">
+  <button type="submit" class="btn btn-primary" aria-label="Search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+</form>
+
 <div class="forums-sidebar card shadow-sm">
   <div class="card-header bg-light">
     <strong>Navigation</strong>
@@ -26,7 +31,7 @@
   <div class="card-body p-0">
     <nav>
       <ul class="forums-sidebar-list">
-        <li class="forums-sidebar-item <%= !activeCategory ? 'active' : '' %>">
+        <li class="forums-sidebar-item <%= !activeCategory && typeof searchQuery === 'undefined' ? 'active' : '' %>">
           <a href="/forums">Recent Discussions</a>
         </li>
         <% if (req.session && req.session.user) { %>

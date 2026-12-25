@@ -95,12 +95,14 @@ import("./cron/unverifiedReminderCron.js");
 // Sends due Discord event announcements (event_announcements rows left pending
 // with a scheduledFor time); the general scheduler does not handle these.
 import("./cron/eventAnnouncementCron.js");
+import("./cron/eventReminderCron.js");
 import("./cron/resourceReviewCron.js");
 import("./cron/eventTemplateCron.js");
 import("./cron/announcementExpiryCron.js");
 import("./cron/forumScheduledCron.js");
 import("./cron/forumBridgeCron.js");
 import("./cron/forumCategoryNotifyCron.js");
+import("./cron/forumReplyNotifyCron.js");
 import("./cron/linkedRoleSyncCron.js");
 import("./cron/webstoreCommandSyncCron.js");
 import("./cron/badgeLuckpermsSyncCron.js");

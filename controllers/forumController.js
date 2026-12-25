@@ -2,6 +2,7 @@ import db, { luckpermsDb, withPoolTransaction } from "./databaseController.js";
 import { hashEmail, isLoggedIn } from "../api/common.js";
 import { plainTextExcerpt, sanitizeForumHtml } from "../lib/htmlSanitize.js";
 import { emitForumEvent, FORUM_EVENTS, ORIGIN } from "../lib/forums/forumEvents.mjs";
+import { htmlLikePattern, likePattern, postMatches, searchSnippet } from "../lib/forums/forumSearch.mjs";
 
 function query(sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -719,6 +720,59 @@ export async function createReply({
   return postId;
 }
 
+/** What a reply notification needs to know about a post. */
+export async function getReplyForNotification(postId) {
+  const [row] = await query(
+    `SELECT p.postId, p.userId, p.isOriginal, d.discussionId, d.title, d.status,
+            c.viewPermission, u.username AS author
+       FROM forumPosts p
+       JOIN forumDiscussions d ON d.discussionId = p.discussionId
+       JOIN forumCategories c ON c.categoryId = d.categoryId
+       LEFT JOIN users u ON u.userId = p.userId
+      WHERE p.postId = ?
+      LIMIT 1`,
+    [postId]
+  );
+  return row || null;
+}
+
+/**
+ * Everyone who started or posted in a discussion, except the person replying,
+ * anyone who muted it, and accounts that cannot sign in.
+ */
+export async function getReplyRecipients(discussionId, authorId) {
+  return query(
+    `SELECT u.userId, u.username, u.uuid
+       FROM users u
+       JOIN (SELECT createdBy AS userId FROM forumDiscussions WHERE discussionId = ?
+             UNION
+             SELECT userId FROM forumPosts WHERE discussionId = ?) t ON t.userId = u.userId
+       LEFT JOIN forumDiscussionMutes m ON m.discussionId = ? AND m.userId = u.userId
+      WHERE m.userId IS NULL
+        AND u.userId <> ?
+        AND u.account_disabled = 0
+        AND u.is_placeholder = 0`,
+    [discussionId, discussionId, discussionId, authorId]
+  );
+}
+
+export async function isDiscussionMuted(discussionId, userId) {
+  const rows = await query(
+    `SELECT 1 FROM forumDiscussionMutes WHERE discussionId = ? AND userId = ? LIMIT 1`,
+    [discussionId, userId]
+  );
+  return rows.length > 0;
+}
+
+export async function setDiscussionMuted(discussionId, userId, muted) {
+  await query(
+    muted
+      ? `INSERT IGNORE INTO forumDiscussionMutes (discussionId, userId) VALUES (?, ?)`
+      : `DELETE FROM forumDiscussionMutes WHERE discussionId = ? AND userId = ?`,
+    [discussionId, userId]
+  );
+}
+
 export async function getPostById(postId) {
   const [row] = await query(
     `SELECT postId, discussionId, userId, replyToPostId, content, isOriginal, createdAt, updatedAt,
@@ -1175,6 +1229,76 @@ export async function getRecentDiscussions({
   });
 
   return { discussions, total };
+}
+
+// A search looks at this many of the newest possible matches. It bounds the
+// work one search can cause; nobody pages through hundreds of results.
+const SEARCH_CANDIDATES = 300;
+
+/**
+ * Published discussions whose title or posts contain every word. Title matches
+ * come first, then the newest posts, with one result per discussion.
+ *
+ * `categoryIds` must already be limited to what the viewer can see.
+ */
+export async function searchDiscussions({ categoryIds = [], words = [], page = 1, perPage = 20, includeArchived = false }) {
+  if (!categoryIds.length || !words.length) return { results: [], total: 0 };
+
+  const visible = `d.categoryId IN (${categoryIds.map(() => "?").join(",")})
+        AND d.status = 'published'
+        ${includeArchived ? "" : "AND d.isArchived = 0"}`;
+  const titles = words.map(likePattern);
+  const bodies = words.map(htmlLikePattern);
+
+  const [titleRows, postRows] = await Promise.all([
+    query(
+      `SELECT d.discussionId, d.title
+         FROM forumDiscussions d
+        WHERE ${visible}
+          AND ${words.map(() => "d.title LIKE ?").join(" AND ")}
+        ORDER BY d.lastPostAt DESC, d.discussionId DESC
+        LIMIT ?`,
+      [...categoryIds, ...titles, SEARCH_CANDIDATES]
+    ),
+    query(
+      `SELECT p.postId, p.discussionId, p.content, d.title
+         FROM forumPosts p
+         JOIN forumDiscussions d ON d.discussionId = p.discussionId
+        WHERE ${visible}
+          AND (${words.map(() => "p.content LIKE ?").join(" OR ")})
+          AND ${words.map(() => "(p.content LIKE ? OR d.title LIKE ?)").join(" AND ")}
+        ORDER BY p.createdAt DESC, p.postId DESC
+        LIMIT ?`,
+      [...categoryIds, ...bodies, ...words.flatMap((_, i) => [bodies[i], titles[i]]), SEARCH_CANDIDATES]
+    ),
+  ]);
+
+  const matches = new Map(titleRows.map((row) => [row.discussionId, { postId: null, snippet: "" }]));
+  for (const row of postRows) {
+    const existing = matches.get(row.discussionId);
+    if (existing?.postId) continue;
+    const text = plainTextExcerpt(row.content, Infinity);
+    if (!postMatches(words, row.title, text)) continue;
+    matches.set(row.discussionId, { postId: row.postId, snippet: searchSnippet(text, words) });
+  }
+
+  const pageIds = [...matches.keys()].slice((page - 1) * perPage, page * perPage);
+  if (!pageIds.length) return { results: [], total: matches.size };
+
+  const rows = await query(
+    `SELECT d.discussionId, d.title, d.slug, d.lastPostAt, d.isArchived,
+            c.name AS categoryName, c.slug AS categorySlug, u.username AS author
+       FROM forumDiscussions d
+       JOIN forumCategories c ON c.categoryId = d.categoryId
+       LEFT JOIN users u ON u.userId = d.createdBy
+      WHERE d.discussionId IN (${pageIds.map(() => "?").join(",")})`,
+    pageIds
+  );
+  const details = new Map(rows.map((row) => [row.discussionId, row]));
+  return {
+    results: pageIds.filter((id) => details.has(id)).map((id) => ({ ...details.get(id), ...matches.get(id) })),
+    total: matches.size,
+  };
 }
 
 /**

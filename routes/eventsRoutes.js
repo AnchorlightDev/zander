@@ -3,7 +3,9 @@
  * Provides the public-facing events listing and event detail pages.
  */
 
-import { getGlobalImage, isFeatureWebRouteEnabled } from "../api/common.js";
+import { getGlobalImage, isFeatureWebRouteEnabled, setBannerCookie } from "../api/common.js";
+import { addAttendee, getAttendance, getAttendeeList, removeAttendee } from "../controllers/eventAttendeeController.js";
+import { hasActiveWebBan } from "../controllers/discordPunishmentController.js";
 import { getWebAnnouncement } from "../controllers/announcementController.js";
 import { getUpcomingPublishedEvents, getAllPublishedEvents, getPublishedEventBySlug } from "../services/eventService.js";
 import { renderSingleEvent, renderEventFeed } from "../lib/ical.mjs";
@@ -36,6 +38,22 @@ function describeAccess(event, viewerRanks, isStaff, rankMeta, donatorSlugs, isL
     lock: buildLockCopy(access.requiredRanks, rankMeta, supporter, isLoggedIn),
     event: redactLockedEvent(event),
   };
+}
+
+/** Who is going, for the event page. The names are only for staff and the event's own hosts. */
+async function loadAttendance(event, user, isStaff) {
+  try {
+    const isHost = Boolean(user) && (event.hosts || []).some((host) => host.userId === user.userId);
+    const [attendance, attendees] = await Promise.all([
+      getAttendance(event.eventId, user?.userId),
+      isStaff || isHost ? getAttendeeList(event.eventId) : null,
+    ]);
+    return { ...attendance, attendees, hasEnded: new Date(event.endAt) <= new Date() };
+  } catch (error) {
+    // The event page is still worth showing without it.
+    console.error("[Events] attendance error:", error);
+    return null;
+  }
 }
 
 export default function eventsRoutes(app, config, features) {
@@ -180,6 +198,7 @@ export default function eventsRoutes(app, config, features) {
           endTs,
           gcalUrl,
           lock,
+          attendance: lock ? null : await loadAttendance(event, req.session?.user, isStaff),
           globalImage: await getGlobalImage(),
           announcementWeb: await getWebAnnouncement(),
         })
@@ -199,6 +218,49 @@ export default function eventsRoutes(app, config, features) {
         })
       );
     }
+  });
+
+  // ============================================================================
+  // Say you are going, or that you no longer are
+  // ============================================================================
+  app.post("/events/:slug/rsvp", async (req, res) => {
+    if (!await isFeatureWebRouteEnabled(app, features.events, req, res, features)) return;
+
+    const page = `/events/${encodeURIComponent(req.params.slug)}`;
+    const user = req.session?.user;
+    if (!user?.userId) return res.redirect(`/login?returnTo=${encodeURIComponent(page)}`);
+
+    try {
+      const viewerRanks = viewerRankSlugs(req);
+      const isStaff = Boolean(user.isStaff);
+      const event = await getPublishedEventBySlug(req.params.slug, viewerRanks, isStaff);
+      if (!event) {
+        setBannerCookie("danger", "Event not found.", res);
+        return res.redirect("/events");
+      }
+
+      if (req.body?.going !== "1") {
+        await removeAttendee(event.eventId, user.userId);
+        setBannerCookie("success", "You are no longer on the list for this event.", res);
+      } else if (resolveEventAccess(event, viewerRanks, { isStaff }).locked) {
+        setBannerCookie("danger", "You do not have access to this event.", res);
+      } else if (new Date(event.endAt) <= new Date()) {
+        setBannerCookie("warning", "This event has ended.", res);
+      } else if (await hasActiveWebBan(user.userId)) {
+        setBannerCookie("danger", "You are currently banned and cannot join events.", res);
+      } else {
+        const willRemind = await addAttendee(event, user.userId);
+        setBannerCookie(
+          "success",
+          willRemind ? "You are going! We will remind you here an hour before it starts." : "You are going!",
+          res
+        );
+      }
+    } catch (err) {
+      console.error("[Events] RSVP error:", err);
+      setBannerCookie("danger", "We could not save that. Please try again.", res);
+    }
+    return res.redirect(page);
   });
 
   // ============================================================================

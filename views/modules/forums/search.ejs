@@ -1,0 +1,60 @@
+<%- include("../../modules/header.ejs", {
+    pageTitle: `${pageTitle} :: Forums`,
+    pageDescription: "Search the forums",
+    pageRobots: "noindex, follow"
+}) %>
+
+<%- include("../../modules/navigationBar.ejs") %>
+
+<%- include("../../partials/miniHeader.ejs", {
+  headerTitle: "Search the Forums",
+  backgroundImage: globalImage
+}) %>
+
+<div class="container my-5 forums-container">
+  <div class="row g-4">
+    <div class="col-lg-3">
+      <%- include("./partials/sidebar.ejs", { categories, activeCategory, searchQuery }) %>
+    </div>
+    <div class="col-lg-9">
+      <div class="forums-card card shadow-sm">
+        <div class="card-body">
+          <% if (tooShort) { %>
+            <p class="mb-0">Type at least 2 characters to search.</p>
+          <% } else if (!searchQuery) { %>
+            <p class="mb-0">Search discussion titles and posts.</p>
+          <% } else if (!pagination.total) { %>
+            <h4 class="mb-1">No results for "<%= searchQuery %>"</h4>
+            <p class="text-muted mb-0">Check the spelling, or try fewer words.</p>
+          <% } else { %>
+            <h4 class="mb-3"><%= pagination.total %> <%= pagination.total === 1 ? 'discussion' : 'discussions' %> for "<%= searchQuery %>"</h4>
+            <% results.forEach(function(result) { %>
+              <div class="forums-search-result">
+                <a class="fw-semibold" href="/forums/discussion/<%= result.discussionId %>/<%= result.slug %><%= result.postId ? `#post-${result.postId}` : '' %>"><% result.titleParts.forEach(function(part) { %><% if (part.match) { %><mark><%= part.text %></mark><% } else { %><%= part.text %><% } %><% }); %></a>
+                <% if (result.isArchived) { %><span class="forums-badge archived">Archived</span><% } %>
+                <% if (result.snippetParts.length) { %>
+                  <p class="mb-1"><% result.snippetParts.forEach(function(part) { %><% if (part.match) { %><mark><%= part.text %></mark><% } else { %><%= part.text %><% } %><% }); %></p>
+                <% } %>
+                <div class="text-muted small">
+                  in <a href="/forums/category/<%= result.categorySlug %>"><%= result.categoryName %></a>
+                  <% if (result.author) { %>
+                    · started by <a href="/profile/<%= result.author %>"><%= result.author %></a>
+                  <% } %>
+                  · last post <span data-relative-time="<%= new Date(result.lastPostAt).toISOString() %>"></span>
+                </div>
+              </div>
+            <% }); %>
+          <% } %>
+
+          <%- include("./partials/pagination.ejs", {
+            pagination: pagination,
+            basePath: '/forums/search',
+            query: { q: searchQuery }
+          }) %>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<%- include("../../modules/footer.ejs") %>

@@ -4,6 +4,7 @@ import { isAllowedUrl } from "../lib/navigation/menus.mjs";
  * Core CRUD operations and lifecycle management for the Events Calendar module.
  */
 
+import { resetReminders } from "../controllers/eventAttendeeController.js";
 import { prisma } from "../controllers/databaseController.js";
 import { sanitizeForumHtml } from "../lib/htmlSanitize.js";
 import { EVENT_VISIBILITY, normaliseRankSlugs } from "../lib/eventAccess.js";
@@ -588,6 +589,10 @@ export async function updateEvent(eventId, data, actorId, actorName) {
         });
       }
     });
+  }
+
+  if (updateData.startAt && updateData.startAt.getTime() !== new Date(existing.startAt).getTime()) {
+    await resetReminders(parseInt(eventId));
   }
 
   // Move the announcements with the event -- whichever end moved, since

@@ -22,9 +22,15 @@ import {
   getUserDraftDiscussions,
   getScheduledDiscussions,
   publishDiscussion,
+  searchDiscussions,
+  isDiscussionMuted,
+  setDiscussionMuted,
 } from "../controllers/forumController.js";
 import { resolvePublishState } from "../lib/forumPublishing.mjs";
 import { linkifyHtml } from "../lib/htmlSanitize.js";
+import { highlightParts, parseSearchQuery } from "../lib/forums/forumSearch.mjs";
+import { checkRateLimit } from "../lib/rateLimiter.mjs";
+import { getNotificationSummary, markForumNotificationsRead } from "../controllers/notificationController.js";
 import {
   validatePollInput,
   createPoll,
@@ -379,6 +385,54 @@ export default function forumRoutes(
       );
     } catch (error) {
       console.error("[FORUMS] GET /forums error:", error);
+      if (!res.sent) throw error;
+    }
+    return;
+  });
+
+  app.get("/forums/search", async function (req, res) {
+    if (!(await ensureFeature(req, res))) {
+      return;
+    }
+    // Each search reads a lot of posts, so one visitor cannot run them nonstop.
+    if (!checkRateLimit(req, res, { windowMs: 60_000, max: 30 })) return;
+
+    try {
+      const { query, words, tooShort } = parseSearchQuery(req.query.q);
+      const categoryData = await getCategoriesForUser(getUserPermissions(req));
+      const perPage = 20;
+      const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+      const { results, total } = await searchDiscussions({
+        categoryIds: categoryData.flat.map((category) => category.categoryId),
+        words,
+        page,
+        perPage,
+        includeArchived: includeArchivedDiscussions(req),
+      });
+
+      await renderForumsView(
+        app,
+        res,
+        req,
+        "modules/forums/search",
+        {
+          pageTitle: "Search",
+          categories: categoryData.tree,
+          activeCategory: null,
+          searchQuery: query,
+          tooShort,
+          results: results.map((result) => ({
+            ...result,
+            titleParts: highlightParts(result.title, words),
+            snippetParts: highlightParts(result.snippet, words),
+          })),
+          pagination: paginate(total, page, perPage),
+        },
+        config,
+        features
+      );
+    } catch (error) {
+      console.error("[FORUMS] GET /forums/search error:", error);
       if (!res.sent) throw error;
     }
     return;
@@ -886,6 +940,18 @@ export default function forumRoutes(
         return null;
       });
 
+      let isMuted = false;
+      if (viewerUserId) {
+        try {
+          isMuted = await isDiscussionMuted(discussionId, viewerUserId);
+          if (req.notifications?.unreadCount && (await markForumNotificationsRead(viewerUserId, discussionId))) {
+            req.notifications = await getNotificationSummary(viewerUserId, 5);
+          }
+        } catch (notificationError) {
+          console.error("[FORUMS] Failed to load notification state", notificationError);
+        }
+      }
+
       // Reactions, and the Discord post this discussion is bridged to (if any).
       try {
         const reactionMap = await getReactionSummaries(posts.map((p) => p.postId), viewerUserId);
@@ -936,6 +1002,7 @@ export default function forumRoutes(
           moveCategories: allCategories.flat,
           canPublishDiscussion: isOwnThread || canModerateThread,
           canReact,
+          isMuted,
           reactionPalette: WEB_REACTION_PALETTE,
           discordPostUrl,
         },
@@ -1081,6 +1148,40 @@ export default function forumRoutes(
   };
 
   app.post("/forums/discussion/:discussionId/reply", discussionReplyHandler);
+
+  // Turn reply notifications for one discussion off or back on.
+  app.post("/forums/discussion/:discussionId/mute", async function (req, res) {
+    if (!(await ensureFeature(req, res))) {
+      return;
+    }
+    const userId = getCurrentUserId(req);
+    if (!userId) {
+      return res.redirect("/login");
+    }
+
+    const discussionId = Number.parseInt(req.params.discussionId, 10);
+    const result = await getDiscussionWithCategory(discussionId);
+    if (!result || !userCanViewCategory(result.category, req)) {
+      setBannerCookie("danger", "Discussion not found.", res);
+      return res.redirect("/forums");
+    }
+
+    const muted = req.body?.muted === "1";
+    try {
+      await setDiscussionMuted(discussionId, userId, muted);
+      setBannerCookie(
+        "success",
+        muted
+          ? "Muted. You will not be notified about replies here."
+          : "Unmuted. You will be notified about replies if you post here.",
+        res
+      );
+    } catch (error) {
+      console.error("[FORUMS] Failed to change mute", error);
+      setBannerCookie("danger", "We could not change your notifications. Please try again.", res);
+    }
+    return res.redirect(`/forums/discussion/${discussionId}/${result.discussion.slug}`);
+  });
 
   // Toggle a reaction on a post (JSON). Website reactions sync to Discord when
   // the discussion is bridged.

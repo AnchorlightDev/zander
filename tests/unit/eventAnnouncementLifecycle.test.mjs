@@ -10,6 +10,7 @@ const prismaMock = {
     updateMany: vi.fn(),
     deleteMany: vi.fn(),
   },
+  event_attendees: { updateMany: vi.fn() },
   announcements: { create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() },
   scheduledDiscordMessages: { updateMany: vi.fn() },
   event_audit_logs: { create: vi.fn() },
@@ -153,6 +154,8 @@ describe("moving an unpublished event", () => {
       { where: { id: 1 }, data: { scheduledFor: new Date("2026-10-17T09:00:00Z") } },
       { where: { id: 2 }, data: { scheduledFor: newStart } },
     ]);
+    // Everyone going is due a fresh reminder for the new time.
+    expect(prismaMock.event_attendees.updateMany).toHaveBeenCalledWith({ where: { eventId: 2 }, data: { remindedAt: null } });
   });
 
   it("leaves announcements alone when the time did not change", async () => {
@@ -163,6 +166,7 @@ describe("moving an unpublished event", () => {
     await updateEvent(2, { startAt: START.toISOString(), title: undefined }, null, "t");
 
     expect(prismaMock.event_announcements.update).not.toHaveBeenCalled();
+    expect(prismaMock.event_attendees.updateMany).not.toHaveBeenCalled();
   });
 });
 

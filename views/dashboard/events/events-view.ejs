@@ -204,6 +204,24 @@
                     </div>
                     <% } %>
 
+                    <!-- Attendees -->
+                    <div class="card mb-3">
+                        <div class="card-header">Going<%= attendees ? ` (${attendees.length})` : '' %></div>
+                        <div class="card-body">
+                            <% if (!attendees) { %>
+                                <span class="text-muted">The list could not be loaded.</span>
+                            <% } else if (!attendees.length) { %>
+                                <span class="text-muted">Nobody has said they're going yet.</span>
+                            <% } else { %>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <% attendees.forEach(person => { %>
+                                        <a href="/profile/<%= person.username %>" class="border rounded px-2 py-1"><%= person.username %></a>
+                                    <% }) %>
+                                </div>
+                            <% } %>
+                        </div>
+                    </div>
+
                     <!-- Announcements -->
                     <% if (ev.announcements && ev.announcements.length > 0) { %>
                     <div class="card mb-3">

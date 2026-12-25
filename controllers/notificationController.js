@@ -1,5 +1,6 @@
 import db from "./databaseController.js";
 import webPush from "web-push";
+import { FORUM_REPLY_NOTIFICATION, forumReplyUrlPrefix } from "../lib/forums/forumReplyUrl.mjs";
 
 const VAPID_READY = !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 if (VAPID_READY) {
@@ -245,6 +246,41 @@ export async function createNotificationsForUsers(userIds, payload) {
   });
 
   return affectedRows;
+}
+
+/**
+ * Update the unread reply notification each user already has for a discussion.
+ * It keeps its link, which is the first reply they have not seen.
+ * @returns {Promise<Set<number>>} the users who had one
+ */
+export async function refreshUnreadForumNotifications(userIds, discussionId, message) {
+  if (!userIds.length || !(await ensureNotificationTable())) return new Set();
+
+  const matching = `notificationType = ? AND isRead = 0 AND url LIKE ? AND userId IN (${userIds.map(() => "?").join(",")})`;
+  const params = [FORUM_REPLY_NOTIFICATION, `${forumReplyUrlPrefix(discussionId)}%`, ...userIds];
+  const run = (sql, values) =>
+    new Promise((resolve, reject) => {
+      db.query(sql, values, (err, results) => (err ? reject(err) : resolve(results)));
+    });
+
+  const rows = await run(`SELECT DISTINCT userId FROM userNotifications WHERE ${matching}`, params);
+  if (rows.length) {
+    await run(`UPDATE userNotifications SET message = ?, createdAt = NOW() WHERE ${matching}`, [message, ...params]);
+  }
+  return new Set(rows.map((row) => row.userId));
+}
+
+/** Opening a discussion reads its reply notifications. Returns whether any were unread. */
+export async function markForumNotificationsRead(userId, discussionId) {
+  if (!(await ensureNotificationTable())) return false;
+
+  return new Promise((resolve, reject) => {
+    db.query(
+      "UPDATE userNotifications SET isRead = 1 WHERE userId = ? AND isRead = 0 AND notificationType = ? AND url LIKE ?",
+      [userId, FORUM_REPLY_NOTIFICATION, `${forumReplyUrlPrefix(discussionId)}%`],
+      (err, results) => (err ? reject(err) : resolve(results.affectedRows > 0)),
+    );
+  });
 }
 
 export async function getNotificationSummary(userId, limit = 5) {

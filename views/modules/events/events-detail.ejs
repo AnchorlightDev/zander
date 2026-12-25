@@ -98,6 +98,9 @@
 </style>
 
 <div class="container py-5">
+    <% if (req.cookies?.alertType) { %>
+        <%- include("../../partials/alert.ejs", { alertType: req.cookies.alertType, content: req.cookies.alertContent }) %>
+    <% } %>
     <div class="row g-4">
 
         <!-- Main Content -->
@@ -243,6 +246,40 @@
                         <% tags.forEach(tag => { %>
                             <span class="badge bg-secondary me-1 mb-1"><%= tag %></span>
                         <% }) %>
+                    </div>
+                    <% } %>
+
+                    <!-- Who is going -->
+                    <% const going = (typeof attendance !== 'undefined' && attendance) ? attendance : null; %>
+                    <% if (going) { %>
+                    <div class="mb-3">
+                        <% if (going.count > 0) { %>
+                        <p class="mb-2"><i class="fas fa-user-check me-2 text-primary"></i><strong><%= going.count %></strong> <%= going.hasEnded ? (going.count === 1 ? 'person went' : 'people went') : 'going' %></p>
+                        <% } %>
+                        <% if (!going.hasEnded && !req.session?.user) { %>
+                        <a href="/login?returnTo=<%= encodeURIComponent('/events/' + event.slug) %>" class="btn btn-primary w-100">Sign in to say you're going</a>
+                        <% } else if (!going.hasEnded) { %>
+                        <form action="/events/<%= event.slug %>/rsvp" method="POST" class="m-0">
+                            <input type="hidden" name="going" value="<%= going.isGoing ? '0' : '1' %>">
+                            <% if (going.isGoing) { %>
+                            <p class="mb-2 text-success fw-semibold"><i class="fas fa-check me-2"></i>You're going</p>
+                            <button type="submit" class="btn btn-outline-secondary btn-sm w-100">I can't make it</button>
+                            <% } else { %>
+                            <button type="submit" class="btn btn-primary w-100">I'm going</button>
+                            <% } %>
+                        </form>
+                        <% } %>
+                        <% if (going.attendees && going.attendees.length) { %>
+                        <details class="mt-3">
+                            <summary>See who's going</summary>
+                            <p class="text-muted small mb-1">Only staff and this event's team can see names.</p>
+                            <ul class="list-unstyled mb-0 overflow-auto" style="max-height:220px;">
+                                <% going.attendees.forEach(person => { %>
+                                <li><a href="/profile/<%= person.username %>"><%= person.username %></a></li>
+                                <% }) %>
+                            </ul>
+                        </details>
+                        <% } %>
                     </div>
                     <% } %>
 

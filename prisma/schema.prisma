@@ -303,9 +303,21 @@ model forumDiscussions {
   category     forumCategories @relation(fields: [categoryId], references: [categoryId])
   posts        forumPosts[]
   poll         forumPolls?
+  mutes        forumDiscussionMutes[]
 
   @@unique([categoryId, slug])
   @@index([status, publishAt])
+}
+
+/// People who turned off reply notifications for a discussion.
+model forumDiscussionMutes {
+  discussionId Int
+  userId       Int
+  createdAt    DateTime         @default(now())
+
+  discussion   forumDiscussions @relation(fields: [discussionId], references: [discussionId], onDelete: Cascade)
+
+  @@id([discussionId, userId])
 }
 
 model forumPosts {
@@ -975,6 +987,21 @@ model events {
   announcements       event_announcements[]
   auditLogs           event_audit_logs[]
   rankAccess          event_rank_access[]
+  attendees           event_attendees[]
+}
+
+/// People who said they are going. remindedAt is set once their reminder is
+/// sent, and cleared when the event moves to a new time.
+model event_attendees {
+  id         Int       @id @default(autoincrement())
+  eventId    Int
+  userId     Int
+  createdAt  DateTime  @default(now())
+  remindedAt DateTime?
+
+  event      events    @relation(fields: [eventId], references: [eventId], onDelete: Cascade)
+
+  @@unique([eventId, userId])
 }
 
 model event_rank_access {

@@ -13,6 +13,7 @@ import {
 import { getWebAnnouncement } from "../../controllers/announcementController.js";
 import { hasPermission as hasPermissionNode } from "../../lib/discord/permissions.mjs";
 import { getEventById } from "../../services/eventService.js";
+import { getAttendeeList } from "../../controllers/eventAttendeeController.js";
 import {
   computeNextEventDate,
   eventPrefillFromTemplate,
@@ -371,6 +372,10 @@ export default function dashboardEventsSiteRoute(app, fetch, config, db, feature
     }
 
     const ev = apiData.data;
+    const attendees = await getAttendeeList(ev.eventId).catch((error) => {
+      console.error("[dashboard/events] attendee list failed:", error.message);
+      return null;
+    });
     const statusColors = {
       draft: "secondary", pending_review: "warning", approved: "info",
       published: "success", rejected: "danger", cancelled: "purple", archived: "dark",
@@ -395,6 +400,7 @@ export default function dashboardEventsSiteRoute(app, fetch, config, db, feature
         features,
         req,
         ev,
+        attendees,
         badgeClass,
         canEdit,
         isReviewer,
