@@ -30,6 +30,7 @@ import { resolvePublishState } from "../lib/forumPublishing.mjs";
 import { linkifyHtml } from "../lib/htmlSanitize.js";
 import { highlightParts, parseSearchQuery } from "../lib/forums/forumSearch.mjs";
 import { checkRateLimit } from "../lib/rateLimiter.mjs";
+import { allowUserAction } from "../lib/userRateLimit.mjs";
 import { getNotificationSummary, markForumNotificationsRead } from "../controllers/notificationController.js";
 import {
   validatePollInput,
@@ -684,6 +685,8 @@ export default function forumRoutes(
       return res.redirect(`/login`);
     }
 
+    if (!userCanModerate(req) && !allowUserAction(req, res, "forumThread", `/forums/category/${category.slug}`)) return;
+
     if (!title || isContentEmpty(content)) {
       setBannerCookie(
         "danger",
@@ -1084,6 +1087,8 @@ export default function forumRoutes(
     // (checked above) who can view this category may reply.
 
     const content = req.body.content || "";
+    if (!userCanModerate(req) && !allowUserAction(req, res, "forumReply", `/forums/discussion/${discussion.discussionId}/${discussion.slug}`)) return;
+
     if (isContentEmpty(content)) {
       setBannerCookie(
         "danger",
@@ -1208,6 +1213,7 @@ export default function forumRoutes(
 
     const parsed = parseEmojiKey(String(req.body?.emoji || ""));
     if (!parsed) return res.status(400).send({ success: false, message: "Unknown emoji." });
+    if (!allowUserAction(req, res, "forumReact")) return;
 
     try {
       const existingKeys = await getPostEmojiKeys(postId);
@@ -1380,6 +1386,8 @@ export default function forumRoutes(
         `/forums/discussion/${discussion.discussionId}/${discussion.slug}`
       );
     }
+
+    if (!canModerate && !allowUserAction(req, res, "forumEdit", `/forums/discussion/${discussion.discussionId}/${discussion.slug}`)) return;
 
     try {
       await updateDiscussion(discussionId, {
@@ -1660,6 +1668,8 @@ export default function forumRoutes(
       );
     }
 
+    if (!canModerate && !allowUserAction(req, res, "forumEdit", `/forums/discussion/${result.discussion.discussionId}/${result.discussion.slug}`)) return;
+
     try {
       await updatePost(postId, {
         content,
@@ -1828,6 +1838,8 @@ export default function forumRoutes(
         ? req.body.reportReasonEvidence
         : "";
     const details = rawDetails.trim();
+
+    if (!allowUserAction(req, res, "forumReport")) return;
 
     try {
       const post = await getPostById(postId);
@@ -2170,6 +2182,7 @@ export default function forumRoutes(
     }
 
     const redirectUrl = `/forums/discussion/${result.discussion.discussionId}/${result.discussion.slug}`;
+    if (!allowUserAction(req, res, "forumVote", redirectUrl)) return;
 
     const poll = await getPollByDiscussionId(discussionId, userId).catch(() => null);
     if (!poll) {
@@ -2224,6 +2237,7 @@ export default function forumRoutes(
       return res.redirect("/forums");
     }
     const redirectUrl = `/forums/discussion/${result.discussion.discussionId}/${result.discussion.slug}`;
+    if (!allowUserAction(req, res, "forumVote", redirectUrl)) return;
     const timePoll = await getTimePollByDiscussionId(discussionId, userId).catch(() => null);
     if (!timePoll) {
       setBannerCookie("danger", "Poll not found.", res);

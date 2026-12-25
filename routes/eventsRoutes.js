@@ -4,6 +4,7 @@
  */
 
 import { getGlobalImage, isFeatureWebRouteEnabled, setBannerCookie } from "../api/common.js";
+import { allowUserAction } from "../lib/userRateLimit.mjs";
 import { addAttendee, getAttendance, getAttendeeList, removeAttendee } from "../controllers/eventAttendeeController.js";
 import { hasActiveWebBan } from "../controllers/discordPunishmentController.js";
 import { getWebAnnouncement } from "../controllers/announcementController.js";
@@ -229,6 +230,7 @@ export default function eventsRoutes(app, config, features) {
     const page = `/events/${encodeURIComponent(req.params.slug)}`;
     const user = req.session?.user;
     if (!user?.userId) return res.redirect(`/login?returnTo=${encodeURIComponent(page)}`);
+    if (!allowUserAction(req, res, "eventRsvp", page)) return;
 
     try {
       const viewerRanks = viewerRankSlugs(req);

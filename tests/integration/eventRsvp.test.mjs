@@ -79,6 +79,16 @@ describe("saying you are going", () => {
     await rsvp("1");
     expect(attendees.upsert).not.toHaveBeenCalled();
   });
+
+  it("stops someone joining and leaving over and over", async () => {
+    getPublishedEventBySlug.mockResolvedValue(null);
+    const user = { userId: 77, ranks: [] };
+    for (let i = 0; i < 10; i++) await rsvp("1", user);
+    getPublishedEventBySlug.mockClear();
+    await rsvp("1", user);
+    expect(getPublishedEventBySlug).not.toHaveBeenCalled();
+    expect(setBannerCookie).toHaveBeenLastCalledWith("warning", expect.stringContaining("too often"), expect.anything());
+  });
 });
 
 describe("event reminders", () => {

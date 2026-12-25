@@ -17,6 +17,7 @@ import {
   isLoggedIn,
   setBannerCookie,
 } from "../api/common.js";
+import { allowUserAction } from "../lib/userRateLimit.mjs";
 import { getWebAnnouncement } from "../controllers/announcementController.js";
 import {
   createPendingPurchase,
@@ -453,6 +454,8 @@ export default function webstoreRoutes(app, config, features) {
       return res.redirect("/webstore");
     }
 
+    if (!allowUserAction(req, res, "checkout", "/webstore")) return;
+
     console.log(`[webstore] checkout initiated | user=${req.session.user.userId} username=${purchaserUsername} itemSlug=${itemSlug}`);
 
     let item;
@@ -876,6 +879,8 @@ export default function webstoreRoutes(app, config, features) {
       setBannerCookie("warning", "Invalid subscription.", res);
       return res.redirect("/webstore/history");
     }
+
+    if (!allowUserAction(req, res, "billingPortal", "/webstore/history")) return;
 
     let customerId = null;
     try {

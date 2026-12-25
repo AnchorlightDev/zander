@@ -1,5 +1,6 @@
 import { getWebAnnouncement } from "../controllers/announcementController.js";
 import { checkRateLimit } from "../lib/rateLimiter.mjs";
+import { allowUserAction } from "../lib/userRateLimit.mjs";
 import { isFeatureWebRouteEnabled, getGlobalImage, setBannerCookie, internalApiHeaders} from "../api/common.js";
 import {
   getSupportCategories,
@@ -146,6 +147,9 @@ export default function supportRoutes(
         setBannerCookie("warning", "Please provide a reason for your appeal.", res);
         return res.redirect("/appeal");
       }
+
+      // Each appeal opens a ticket, which creates a Discord channel.
+      if (!allowUserAction(req, res, "appeal", "/appeal")) return;
 
       const fetchPunishmentsURL = `${process.env.siteAddress}/api/user/punishments?username=${encodeURIComponent(
         req.session.user.username
@@ -467,6 +471,8 @@ export default function supportRoutes(
         return res.redirect(`/support/ticket/${req.params.id}`);
       }
 
+      if (!isStaff && !allowUserAction(req, res, "ticketReply", `/support/ticket/${ticket.ticketId}`)) return;
+
       const body = req.body || {};
       const message = (body.message || "").trim();
       const visibility = (body.visibility || "public").toLowerCase();
@@ -585,6 +591,8 @@ export default function supportRoutes(
         );
         return res.redirect(`/support/ticket/${req.params.id}`);
       }
+
+      if (!isStaff && !allowUserAction(req, res, "ticketStatus", `/support/ticket/${ticket.ticketId}`)) return;
 
       await updateTicketStatus(ticket.ticketId, nextStatus);
 
