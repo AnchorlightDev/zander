@@ -417,7 +417,7 @@ CREATE TABLE IF NOT EXISTS supportTicketMessages (
   messageId   INT       NOT NULL AUTO_INCREMENT,
   ticketId    INT       NOT NULL,
   userId      INT       NOT NULL,
-  message     TEXT      NOT NULL CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  message     TEXT      CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   attachments JSON,
   isInternal  TINYINT(1) NOT NULL DEFAULT 0,
   createdAt   DATETIME  NOT NULL DEFAULT NOW(),
