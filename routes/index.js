@@ -13,6 +13,7 @@ import {
   getDiscordPunishmentsForProfile,
 } from "../controllers/discordPunishmentController.js";
 import { UserGetter } from "../controllers/userController.js";
+import { getPunishmentLog, parsePunishmentFilters } from "../services/punishmentLogService.js";
 
 import dashboardSiteRoutes from "./dashboard/index.js";
 import sessionRoutes from "./sessionRoutes.js";
@@ -636,14 +637,13 @@ export default function applicationSiteRoutes(
 
     if (!permissionBoolean) return;
 
-    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 25, 1), 100);
-
-    const fetchURL = `${process.env.siteAddress}/api/punishments/get?page=${page}&limit=${limit}`;
-    const response = await fetch(fetchURL, {
-      headers: internalApiHeaders(),
-    });
-    const apiData = await response.json();
+    const filters = parsePunishmentFilters(req.query);
+    let log = { punishments: [], failed: ["game", "discord"], pagination: null };
+    try {
+      log = await getPunishmentLog(filters, { page: parseInt(req.query.page, 10) || 1 });
+    } catch (error) {
+      console.error("[punishments] Could not load the punishment log:", error);
+    }
 
     res.header("content-type", "text/html; charset=utf-8").send(
       await app.view("modules/punishments/punishments", {
@@ -654,7 +654,10 @@ export default function applicationSiteRoutes(
       features: features,
       globalImage: await getGlobalImage(),
       announcementWeb: await getWebAnnouncement(),
-      apiData: apiData,
+      filters: filters,
+      punishments: log.punishments,
+      failed: log.failed,
+      pagination: log.pagination,
       moment: moment,
     }));
     return;

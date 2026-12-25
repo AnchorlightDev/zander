@@ -5,105 +5,132 @@
 
 <%- include("../../modules/navigationBar.ejs") %>
 
+<%
+    const typeLabels = { ban: "Ban", mute: "Mute", kick: "Kick", warning: "Warning" };
+    const typeBadges = { ban: "bg-danger", mute: "bg-warning text-dark", kick: "bg-secondary", warning: "bg-info text-dark" };
+    const sourceLabels = { game: "In-game", discord: "Discord", web: "Website" };
+    const statusLabels = { active: "Active", expired: "Expired", lifted: "Lifted" };
+    const statusBadges = { active: "bg-danger", expired: "bg-secondary", lifted: "bg-success" };
+    const selects = [
+        { name: "type", label: "Type", all: "All types", options: typeLabels },
+        { name: "source", label: "Where", all: "Everywhere", options: sourceLabels },
+        { name: "status", label: "Status", all: "Any status", options: statusLabels },
+    ];
+    const filtering = Object.values(filters).some(Boolean);
+    const day = (date) => moment(date).format("DD MMM YYYY");
+    const exact = (date) => `${moment.utc(date).format("DD MMM YYYY, HH:mm")} UTC`;
+%>
+
 <div class="container py-5">
-    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-2">
-        <div>
-            <h2 class="mb-1">Punishments</h2>
-            <p class="text-muted mb-0">Latest actions across the network.</p>
-        </div>
-        <span class="text-muted small">Page <%= apiData.page || 1 %></span>
+    <div class="mb-4">
+        <h2 class="mb-1">Punishments</h2>
+        <p class="text-muted mb-0">In-game, Discord and website punishments, newest first.</p>
     </div>
 
-    <div class="card shadow-sm border-0">
-        <div class="card-body p-4">
-            <% const punishments = apiData && Array.isArray(apiData.data) ? apiData.data : []; %>
-            <% if (!punishments.length) { %>
-                <div class="alert alert-warning mb-0" role="alert">
-                    No punishments were found.
-                </div>
+    <form method="get" action="/punishments" class="row g-2 align-items-end mb-4">
+        <div class="col-12 col-lg-4">
+            <label class="form-label small mb-1" for="filter-player">Player</label>
+            <input type="search" class="form-control" id="filter-player" name="player" maxlength="100"
+                placeholder="Username, Discord name or UUID" value="<%= filters.player %>">
+        </div>
+        <% selects.forEach(function (select) { %>
+            <div class="col-6 col-md-4 col-lg-2">
+                <label class="form-label small mb-1" for="filter-<%= select.name %>"><%= select.label %></label>
+                <select class="form-select" id="filter-<%= select.name %>" name="<%= select.name %>">
+                    <option value=""><%= select.all %></option>
+                    <% Object.entries(select.options).forEach(function ([value, label]) { %>
+                        <option value="<%= value %>" <%= filters[select.name] === value ? "selected" : "" %>><%= label %></option>
+                    <% }) %>
+                </select>
+            </div>
+        <% }) %>
+        <div class="col-6 col-md-12 col-lg-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary flex-grow-1">Search</button>
+            <% if (filtering) { %>
+                <a href="/punishments" class="btn btn-outline-secondary">Clear</a>
+            <% } %>
+        </div>
+    </form>
+
+    <% if (failed.length) { %>
+        <div class="alert alert-danger" role="alert">
+            <% if (failed.includes("game") && failed.includes("discord")) { %>
+                Punishments could not be loaded. Please try again in a few minutes.
+            <% } else if (failed.includes("game")) { %>
+                In-game punishments could not be loaded, so this list is incomplete. Please try again in a few minutes.
             <% } else { %>
+                Discord and website punishments could not be loaded, so this list is incomplete. Please try again in a few minutes.
+            <% } %>
+        </div>
+    <% } %>
+
+    <% if (punishments.length) { %>
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <p class="text-muted small"><%= pagination.total.toLocaleString("en") %> <%= pagination.total === 1 ? "punishment" : "punishments" %></p>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light">
                             <tr>
-                                <th scope="col">Punishment ID</th>
+                                <th scope="col">Date</th>
                                 <th scope="col">Player</th>
-                                <th scope="col">Punished By</th>
                                 <th scope="col">Type</th>
+                                <th scope="col">Where</th>
                                 <th scope="col">Reason</th>
-                                <th scope="col">Expires</th>
+                                <th scope="col">Punished By</th>
+                                <th scope="col">Status</th>
                             </tr>
                         </thead>
                         <tbody>
                             <% punishments.forEach(function (punishment) { %>
-                                <% const appealReason = punishment.reasonRemoved || punishment.removedByReason || ""; %>
-                                <% const isAppealed = String(appealReason).toLowerCase().includes("appeal"); %>
-                                <% const punishmentId = punishment.id || punishment.punishmentId || punishment.punishment_id || "-"; %>
-                                <% const punishedBy = punishment.bannedByUsername || punishment.bannedByUuid || "System"; %>
-                                <% const playerName = punishment.bannedUsername || punishment.bannedUuid || "Unknown"; %>
-                                <% const typeLabel = punishment.type || "Unknown"; %>
-                                <% let typeBadge = "bg-secondary"; %>
-                                <% if (typeLabel === "ban") typeBadge = "bg-danger"; %>
-                                <% if (typeLabel === "mute") typeBadge = "bg-warning text-dark"; %>
-                                <% if (typeLabel === "kick") typeBadge = "bg-secondary"; %>
-                                <% if (typeLabel === "warning") typeBadge = "bg-info text-dark"; %>
-                                <% let expiryLabel = "—"; %>
-                                <% if (punishment.type === "ban") { %>
-                                    <% if (moment(punishment.dateEnd).isValid()) { %>
-                                        <% if (moment(punishment.dateEnd).isAfter(moment())) { %>
-                                            <% expiryLabel = `${moment(punishment.dateEnd).fromNow(true)} remaining`; %>
-                                        <% } else { %>
-                                            <% expiryLabel = "Expired"; %>
-                                        <% } %>
-                                    <% } else { %>
-                                        <% expiryLabel = "Permanent"; %>
-                                    <% } %>
-                                <% } %>
-                                <tr class="<%= isAppealed ? 'table-warning' : '' %>">
-                                    <th scope="row"><%= punishmentId %></th>
+                                <tr>
+                                    <td class="text-nowrap">
+                                        <span title="<%= exact(punishment.date) %>"><%= day(punishment.date) %></span>
+                                        <div class="text-muted small">ID <%= punishment.id %></div>
+                                    </td>
                                     <td>
-                                        <% if (punishment.bannedUsername) { %>
-                                            <a href="/profile/<%= punishment.bannedUsername %>" class="d-flex align-items-center gap-2 text-decoration-none">
-                                                <% if (punishment.bannedUuid) { %>
-                                                    <img src="https://crafatar.com/avatars/<%= punishment.bannedUuid %>?size=24&overlay" width="24" height="24" class="rounded flex-shrink-0" alt="" onerror="this.style.display='none'">
-                                                <% } %>
-                                                <span><%= playerName %></span>
+                                        <% if (punishment.username) { %>
+                                            <a href="/profile/<%= punishment.username %>" class="d-flex align-items-center gap-2 text-decoration-none">
+                                                <img src="https://crafatar.com/avatars/<%= punishment.playerUuid %>?size=24&overlay" width="24" height="24" class="rounded flex-shrink-0" alt="" onerror="this.style.display='none'">
+                                                <span><%= punishment.playerName %></span>
                                             </a>
                                         <% } else { %>
-                                            <%= playerName %>
+                                            <span class="text-break"><%= punishment.playerName %></span>
                                         <% } %>
                                     </td>
-                                    <td><%= punishedBy %></td>
+                                    <td><span class="badge <%= typeBadges[punishment.type] %>"><%= typeLabels[punishment.type] %></span></td>
+                                    <td class="text-nowrap"><%= sourceLabels[punishment.source] %></td>
+                                    <td class="text-break"><%= punishment.reason || "No reason provided." %></td>
+                                    <td class="text-break"><%= punishment.staffName %></td>
                                     <td>
-                                        <span class="badge <%= typeBadge %> text-uppercase"><%= typeLabel %></span>
+                                        <% if (punishment.status !== "none") { %>
+                                            <span class="badge <%= statusBadges[punishment.status] %>"><%= statusLabels[punishment.status] %></span>
+                                            <div class="text-muted small">
+                                                <% if (punishment.status === "lifted") { %>
+                                                    <% if (punishment.lifterName) { %>by <%= punishment.lifterName %><% } %><% if (punishment.lifterName && punishment.liftedReason) { %>: <% } %><%= punishment.liftedReason || "" %>
+                                                <% } else if (!punishment.expires) { %>
+                                                    <%= punishment.status === "active" ? "Never ends" : "" %>
+                                                <% } else { %>
+                                                    <span title="<%= exact(punishment.expires) %>"><%= punishment.status === "active" ? `${moment(punishment.expires).fromNow(true)} left` : day(punishment.expires) %></span>
+                                                <% } %>
+                                            </div>
+                                        <% } %>
                                     </td>
-                                    <td><%= punishment.reason || "No reason provided." %></td>
-                                    <td><%= expiryLabel %></td>
                                 </tr>
                             <% }) %>
                         </tbody>
                     </table>
                 </div>
-
-                <% const page = apiData.page || 1; %>
-                <% const limit = apiData.limit || punishments.length; %>
-                <% const hasNext = punishments.length === limit; %>
-                <nav class="mt-4" aria-label="Punishments pagination">
-                    <ul class="pagination justify-content-center mb-0">
-                        <li class="page-item <%= page <= 1 ? 'disabled' : '' %>">
-                            <a class="page-link" href="/punishments?page=<%= Math.max(page - 1, 1) %>&limit=<%= limit %>">&laquo; Previous</a>
-                        </li>
-                        <li class="page-item disabled">
-                            <span class="page-link">Page <%= page %></span>
-                        </li>
-                        <li class="page-item <%= hasNext ? '' : 'disabled' %>">
-                            <a class="page-link" href="/punishments?page=<%= page + 1 %>&limit=<%= limit %>">Next &raquo;</a>
-                        </li>
-                    </ul>
-                </nav>
-            <% } %>
+            </div>
         </div>
-    </div>
+        <div class="mt-4">
+            <%- include("../forums/partials/pagination.ejs", { pagination: pagination, basePath: "/punishments", query: filters }) %>
+        </div>
+    <% } else if (!failed.length) { %>
+        <div class="alert alert-secondary mb-0" role="alert">
+            <%= filtering ? "No punishments match your search." : "There are no punishments yet." %>
+        </div>
+    <% } %>
 </div>
 
 <%- include("../../modules/footer.ejs") %>
