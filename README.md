@@ -136,6 +136,8 @@ npm run build             # installs, runs every migration, generates the client
 npm run dev               # http://localhost:8080
 ```
 
+Prefer Docker? Fill in `.env`, then run `docker compose up -d --build`. See [Docker in SETUP.md](SETUP.md#docker).
+
 Build the Minecraft plugins:
 
 ```bash

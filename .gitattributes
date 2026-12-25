@@ -1,0 +1,4 @@
+# Pages load these with integrity hashes, so their bytes must never change.
+# Without this, a Windows checkout rewrites the line endings and the browser
+# blocks Bootstrap and jQuery.
+assets/vendors/** -text

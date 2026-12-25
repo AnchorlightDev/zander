@@ -1,0 +1,47 @@
+# Runs Zander with the settings in .env. See "Docker" in SETUP.md.
+#
+#   docker compose up -d --build                 use the database in DATABASE_URL
+#   docker compose --profile db up -d --build    also run MySQL here
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-}
+    env_file: .env
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    # Docker Desktop has this name already; this adds it on Linux.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
+
+  db:
+    image: mysql:8.4
+    profiles: [db]
+    # Without this the migrations fail: with a binary log on, MySQL only lets an
+    # administrator create triggers. The log is for replicas, and there are none.
+    command: ["--skip-log-bin"]
+    environment:
+      MYSQL_DATABASE: zander
+      MYSQL_USER: zander
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # Over TCP: during first-time setup MySQL only answers on its socket.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+
+volumes:
+  db-data:

@@ -1,0 +1,32 @@
+# Secrets and local settings: pass them in when the container starts.
+.env
+.env.*
+config.json
+features.json
+google.json
+*.key
+*.cert
+*.pem
+
+# Not needed to run the site
+.git
+.gitattributes
+.github
+.gitignore
+.claude
+.idea
+.vscode
+.worktrees
+Claude outputs
+graphify-out
+node_modules
+**/target
+agent
+docs
+tests
+vitest.config.mjs
+*.log
+*.md
+Dockerfile
+.dockerignore
+docker-compose*.yml
