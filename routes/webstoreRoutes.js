@@ -51,6 +51,12 @@ import {
   viewerMeetsRankRequirement,
 } from "../lib/webstore/catalogVisibility.mjs";
 import { viewerRankSlugs } from "../lib/eventAccess.js";
+import {
+  hasShippingForm,
+  printifyReason,
+  readShippingAddress,
+  shippingQuoteError,
+} from "../lib/webstore/shippingAddress.mjs";
 import { describeSubscription } from "../lib/webstore/subscriptionView.mjs";
 import {
   buildGraph,
@@ -367,6 +373,23 @@ export default function webstoreRoutes(app, config, features) {
     });
   });
 
+  /** The shipping form, with what the buyer typed and what is wrong with it, if anything. */
+  async function renderShipForm(req, res, item, { typed = {}, error = null } = {}) {
+    return res.view("modules/webstore/ship", {
+      pageTitle: `Ship ${item.displayName}`,
+      pageDescription: "Enter your shipping address.",
+      config,
+      req,
+      features,
+      globalImage: await getGlobalImage(),
+      announcementWeb: await getWebAnnouncement(),
+      item,
+      priceLabel: formatPrice(item.priceCents, item.currency),
+      prefill: { ...typed, email: typed.email ?? req.session.user?.email ?? "" },
+      error,
+    });
+  }
+
   // -------------------------------------------------------------------------
   // GET /webstore/ship — shipping-address form for a physical (Printify) item
   // -------------------------------------------------------------------------
@@ -413,21 +436,7 @@ export default function webstoreRoutes(app, config, features) {
       return res.redirect("/webstore");
     }
 
-    return res.view("modules/webstore/ship", {
-      pageTitle: `Ship ${item.displayName}`,
-      pageDescription: "Enter your shipping address.",
-      config,
-      req,
-      features,
-      globalImage: await getGlobalImage(),
-      announcementWeb: await getWebAnnouncement(),
-      item,
-      priceLabel: formatPrice(item.priceCents, item.currency),
-      prefill: {
-        name: "",
-        email: req.session.user?.email || "",
-      },
-    });
+    return renderShipForm(req, res, item);
   });
 
   // -------------------------------------------------------------------------
@@ -535,27 +544,14 @@ export default function webstoreRoutes(app, config, features) {
         return res.redirect("/webstore");
       }
 
-      const b = req.body || {};
-      const address = {
-        name: (typeof b.shipName === "string" ? b.shipName : "").trim(),
-        email: (typeof b.shipEmail === "string" ? b.shipEmail : "").trim(),
-        phone: (typeof b.shipPhone === "string" ? b.shipPhone : "").trim(),
-        address1: (typeof b.shipAddress1 === "string" ? b.shipAddress1 : "").trim(),
-        address2: (typeof b.shipAddress2 === "string" ? b.shipAddress2 : "").trim(),
-        city: (typeof b.shipCity === "string" ? b.shipCity : "").trim(),
-        region: (typeof b.shipRegion === "string" ? b.shipRegion : "").trim(),
-        zip: (typeof b.shipZip === "string" ? b.shipZip : "").trim(),
-        country: (typeof b.shipCountry === "string" ? b.shipCountry : "").trim().toUpperCase(),
-      };
-
-      // No address yet (came straight from the storefront modal) or an
-      // incomplete one → send them to the address form for this item.
-      const required = [address.name, address.address1, address.city, address.zip, address.country, address.email];
-      if (required.some((v) => !v)) {
-        const missing = ["name", "address1", "city", "zip", "country", "email"].filter((_, i) => !required[i]);
-        console.log(`[webstore] physical checkout: missing address fields [${missing.join(", ")}] | item=${item.slug}`);
+      // Straight from the storefront: ask for the address first.
+      if (!hasShippingForm(req.body)) {
         return res.redirect(`/webstore/ship?item=${encodeURIComponent(item.slug)}`);
       }
+      const { address, typed, error: addressError } = readShippingAddress(req.body);
+      // Show the form again with everything they typed still in it.
+      const askAgain = (error) => renderShipForm(req, res, item, { typed, error });
+      if (addressError) return askAgain(addressError);
 
       // Split the single name field into the first/last Printify expects.
       const nameParts = address.name.split(/\s+/);
@@ -577,15 +573,13 @@ export default function webstoreRoutes(app, config, features) {
         shippingCents = await quotePhysicalShipping(item, quoteAddress);
       } catch (err) {
         const detail = err instanceof PrintifyError ? ` (${err.status || "network"})` : "";
-        console.error(`[webstore] Printify shipping quote failed | item=${item.slug}${detail}:`, err.message);
-        setBannerCookie("danger", "We couldn't work out shipping for that address right now. Please check it and try again.", res);
-        return res.redirect(`/webstore/ship?item=${encodeURIComponent(item.slug)}`);
+        console.error(`[webstore] Printify shipping quote failed | item=${item.slug}${detail}:`, err.message, printifyReason(err));
+        return askAgain(shippingQuoteError(err));
       }
 
       if (shippingCents == null) {
         console.log(`[webstore] no standard shipping rate | item=${item.slug} country=${address.country}`);
-        setBannerCookie("warning", "Sorry, we can't ship that item to the address you entered.", res);
-        return res.redirect(`/webstore/ship?item=${encodeURIComponent(item.slug)}`);
+        return askAgain("Sorry, we can't ship that item to the address you entered.");
       }
 
       let physSession;
@@ -602,8 +596,7 @@ export default function webstoreRoutes(app, config, features) {
         });
       } catch (err) {
         console.error("[webstore] physical checkout session error:", err.message);
-        setBannerCookie("danger", "We could not start checkout right now. Please try again shortly.", res);
-        return res.redirect(`/webstore/ship?item=${encodeURIComponent(item.slug)}`);
+        return askAgain("We could not start checkout right now. Please try again shortly.");
       }
 
       try {
@@ -620,13 +613,11 @@ export default function webstoreRoutes(app, config, features) {
         });
       } catch (err) {
         console.error(`[webstore] createPendingPurchase (physical) error | sessionId=${physSession.id}:`, err.message);
-        setBannerCookie("danger", "We could not start checkout right now. Please try again shortly.", res);
-        return res.redirect(`/webstore/ship?item=${encodeURIComponent(item.slug)}`);
+        return askAgain("We could not start checkout right now. Please try again shortly.");
       }
 
       if (!physSession.url) {
-        setBannerCookie("danger", "Checkout session creation failed. Please try again.", res);
-        return res.redirect(`/webstore/ship?item=${encodeURIComponent(item.slug)}`);
+        return askAgain("Checkout session creation failed. Please try again.");
       }
       console.log(`[webstore] redirecting to Stripe checkout (physical) | sessionId=${physSession.id} item=${item.slug} shipping=${shippingCents}`);
       return res.redirect(physSession.url);
