@@ -10,9 +10,17 @@
  * every template through @fastify/view's defaultContext (app.js).
  */
 
+import { existsSync } from "fs";
 import { prisma } from "./databaseController.js";
 import { globalImageFiles } from "../lib/wrapped/pageAssets.js";
-import { bundledImageUrl, fallbackSlides, liveSlides } from "../lib/hero/slides.mjs";
+import {
+  bundledImageUrl,
+  bundledThumbName,
+  fallbackSlides,
+  liveSlides,
+  photoLibrary,
+  singleSlide,
+} from "../lib/hero/slides.mjs";
 
 const REFRESH_MS = 60_000;
 let cachedProfiles = [];
@@ -38,11 +46,24 @@ export function startHeroSync() {
  * Slides for one banner from the live profile. "HOME" is the front page hero and
  * may be empty; "GLOBAL" is any other banner and falls back to a few bundled
  * images.
+ *
+ * `chosenUrl` is a player's own pick, shown on its own. It is ignored once the
+ * photo leaves the library, so removing a photo also removes it from profiles.
  */
-export function bannerSlides(placement = "GLOBAL") {
+export function bannerSlides(placement = "GLOBAL", chosenUrl = null) {
+  if (chosenUrl && isLibraryPhoto(chosenUrl)) return singleSlide(chosenUrl);
   const slides = liveSlides(cachedProfiles, placement);
   if (slides.length || placement === "HOME") return slides;
   return fallbackSlides(globalImageFiles());
+}
+
+/** Every photo a player can choose for their profile banner, as { url, thumb }. */
+export function imageLibrary() {
+  return photoLibrary(cachedProfiles, listBundledImages());
+}
+
+export function isLibraryPhoto(url) {
+  return imageLibrary().some((photo) => photo.url === url);
 }
 
 // ── Profiles ────────────────────────────────────────────────────────────────
@@ -127,9 +148,17 @@ export async function addMedia(profileId, { placement, mediaType, url, cloudinar
   return media;
 }
 
-/** The images shipped with the site, as { file, url }, for the dashboard picker. */
+/**
+ * The images shipped with the site, as { file, url, thumb }. The thumb is the
+ * small copy in assets/images/globalImageThumbs, or the original without one.
+ */
 export function listBundledImages() {
-  return globalImageFiles().map((file) => ({ file, url: bundledImageUrl(file) }));
+  return globalImageFiles().map((file) => {
+    const url = bundledImageUrl(file);
+    const thumbName = bundledThumbName(file);
+    const hasThumb = existsSync("./assets/images/globalImageThumbs/" + thumbName);
+    return { file, url, thumb: hasThumb ? "/images/globalImageThumbs/" + encodeURIComponent(thumbName) : url };
+  });
 }
 
 /**

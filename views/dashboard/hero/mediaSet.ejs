@@ -92,7 +92,7 @@
   <button class="btn btn-sm btn-outline-secondary mt-3" type="button" data-bs-toggle="collapse" data-bs-target="#builtin-<%= formId %>" aria-expanded="false" aria-controls="builtin-<%= formId %>">
     <i class="fas fa-images me-1"></i>Add built-in images (<%= available.length %>)
   </button>
-  <%# Lazy thumbnails: the originals are several MB each, so they only load once this is opened. %>
+  <%# Thumbnails only load once this is opened. %>
   <form method="POST" action="/dashboard/hero/profile/<%= profile.profileId %>/add-bundled" class="collapse mt-3" id="builtin-<%= formId %>">
     <input type="hidden" name="placement" value="<%= placement %>">
     <div class="form-check mb-2">
@@ -103,7 +103,7 @@
       <% available.forEach((image, i) => { %>
         <div class="col-6 col-md-3 col-lg-2">
           <label class="card h-100" for="file-<%= formId %>-<%= i %>">
-            <img src="<%= image.url %>" alt="" loading="lazy" class="card-img-top" style="height:90px; object-fit:cover;">
+            <img src="<%= image.thumb %>" alt="" loading="lazy" class="card-img-top" style="height:90px; object-fit:cover;">
             <span class="card-body p-2 d-flex gap-2 align-items-center">
               <input class="form-check-input mt-0 flex-shrink-0" type="checkbox" name="files" value="<%= image.file %>" id="file-<%= formId %>-<%= i %>">
               <small class="text-truncate"><%= image.file %></small>

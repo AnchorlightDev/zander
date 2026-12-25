@@ -12,6 +12,7 @@ import {
   setProfileUserAboutMe,
   setProfileUserInterests,
   setProfileUserPersonal,
+  setProfileBanner,
 } from "../../controllers/userController.js";
 import { normaliseBirthday } from "../../lib/birthday.mjs";
 import { normaliseTimeZone } from "../../lib/timezones.mjs";
@@ -24,6 +25,7 @@ import {
   internalApiHeaders,
 } from "../common.js";
 import { hasActiveWebBan } from "../../controllers/discordPunishmentController.js";
+import { isLibraryPhoto } from "../../controllers/heroController.js";
 import { checkRateLimit } from "../../lib/rateLimiter.mjs";
 import { punishmentsDb } from "../../controllers/databaseController.js";
 import verifyToken from "./verifyToken.js";
@@ -676,6 +678,28 @@ export default function userApiRoute(app, config, db, features, lang) {
           message: `${error}`,
         });
       }
+    }
+  });
+
+  // Only photos already in the library are accepted, so a player cannot point
+  // their banner at an image staff have not approved. Blank clears the choice.
+  app.post(baseEndpoint + "/profile/banner", async function (req, res) {
+    const userId = required(req.body, "userId", res);
+    if (res.sent) return;
+    const url = String(optional(req.body, "profileBanner_url") || "");
+    const fail = (message) => res.send({ success: false, message, alertType: "danger", alertContent: message });
+
+    if (await hasActiveWebBan(req.session?.user?.userId ?? userId)) {
+      return fail("You are currently banned from editing your profile.");
+    }
+    if (url && !isLibraryPhoto(url)) return fail("That photo is no longer available. Please choose another.");
+
+    try {
+      await setProfileBanner(userId, url);
+      const message = "Banner photo updated.";
+      return res.send({ success: true, message, alertType: "success", alertContent: message });
+    } catch {
+      return fail("Your banner photo could not be saved. Please try again.");
     }
   });
 

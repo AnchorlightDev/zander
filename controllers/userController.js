@@ -504,6 +504,19 @@ export async function setProfileDisplayPreferences(
   );
 }
 
+/** Save a player's banner photo. Null goes back to the rotating banner. */
+export async function setProfileBanner(userId, url) {
+  return new Promise((resolve, reject) => {
+    db.query(`UPDATE users SET profileBanner_url = ? WHERE userId = ?`, [url || null, userId], (error) => {
+      if (error) {
+        console.error("Failed to update profile banner", error);
+        return reject(error);
+      }
+      resolve(true);
+    });
+  });
+}
+
 /**
  * Timezone and birthday.
  *

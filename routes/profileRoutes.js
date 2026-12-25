@@ -25,6 +25,7 @@ import {
   getUserPunishments,
 } from "../services/profileService.js";
 import { getBadgesForUser } from "../controllers/badgeController.js";
+import { imageLibrary } from "../controllers/heroController.js";
 import { retryDeferredDiscordRoles } from "../controllers/webstoreController.js";
 import {
   getDiscordPunishmentsForProfile,
@@ -382,6 +383,7 @@ export default function profileSiteRoutes(
           // Straight from the runtime's ICU data, so the list never goes stale.
           timeZoneGroups: groupedTimeZones(),
           months: MONTHS,
+          imageLibrary: imageLibrary(),
         }));
         return;
       }

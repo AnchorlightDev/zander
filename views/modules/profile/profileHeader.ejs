@@ -4,7 +4,7 @@
 <% const ranks = Array.isArray(profileRanks) ? profileRanks : []; %>
 
 <section class="profile-hero hero-overlay">
-    <%- include("../../partials/bannerSlides.ejs", { slides: bannerSlides() }) %>
+    <%- include("../../partials/bannerSlides.ejs", { slides: bannerSlides("GLOBAL", profileApiData.profileBanner_url) }) %>
     <div class="profile-hero-overlay py-5">
         <div class="container">
             <div class="row align-items-center g-4">

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "fs";
+import { readdirSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import ejs from "ejs";
-import { MAX_FALLBACK_SLIDES, fallbackSlides, liveSlides, pickActiveProfile, profileSlides } from "../../lib/hero/slides.mjs";
+import { MAX_FALLBACK_SLIDES, bundledThumbName, fallbackSlides, liveSlides, photoLibrary, pickActiveProfile, profileSlides } from "../../lib/hero/slides.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -84,6 +84,33 @@ describe("fallbackSlides", () => {
     expect(urls).toHaveLength(MAX_FALLBACK_SLIDES);
     expect(new Set(urls).size).toBe(MAX_FALLBACK_SLIDES);
     expect(urls[0]).toMatch(/^\/images\/globalImages\/image%20\d+\.png$/);
+  });
+});
+
+describe("photoLibrary", () => {
+  const bundled = [{ file: "a.png", url: "/images/globalImages/a.png", thumb: "/images/globalImageThumbs/a.jpg" }];
+
+  it("offers staff images from every profile, then bundled ones, without videos or repeats", () => {
+    const hosted = "https://res.cloudinary.com/demo/image/upload/v1/zander/hero/x.jpg";
+    const profiles = [
+      { media: [...media, { mediaType: "IMAGE", url: bundled[0].url }] },
+      { media: [media[0], { mediaType: "IMAGE", url: hosted }] },
+      {},
+    ];
+    const library = photoLibrary(profiles, bundled);
+    expect(library.map((p) => p.url)).toEqual([media[0].url, media[2].url, hosted, bundled[0].url]);
+    expect(library[2].thumb).toBe(
+      "https://res.cloudinary.com/demo/image/upload/c_fill,w_400,h_200,q_auto,f_auto/v1/zander/hero/x.jpg"
+    );
+    expect(library[3].thumb).toBe(bundled[0].thumb);
+  });
+});
+
+describe("bundled image thumbnails", () => {
+  it("exist for every bundled image", () => {
+    const files = readdirSync(join(root, "assets/images/globalImages"));
+    const thumbs = new Set(readdirSync(join(root, "assets/images/globalImageThumbs")));
+    expect(files.filter((file) => !thumbs.has(bundledThumbName(file)))).toEqual([]);
   });
 });
 

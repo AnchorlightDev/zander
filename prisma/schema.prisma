@@ -142,6 +142,8 @@ model users {
   joined                       DateTime                   @default(now())
   profilePicture_type          users_profilePicture_type? @default(CRAFTATAR)
   profilePicture_email         String?                    @db.VarChar(70)
+  /// Library photo behind the profile header. Null rotates like other pages.
+  profileBanner_url            String?                    @db.VarChar(500)
   account_registered           DateTime?
   account_disabled             Boolean                    @default(false)
   is_placeholder               Boolean                    @default(false)

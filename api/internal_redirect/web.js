@@ -63,6 +63,21 @@ export default function webRedirectRoute(app, config, lang, features) {
     return res;
   });
 
+  app.post(baseEndpoint + "/user/profile/banner", async function (req, res) {
+    if (!requireLogin(req, res)) return;
+    const profileUrl = `${process.env.siteAddress}/profile/${req.session.user.username}`;
+
+    await postAPIRequest(
+      `${process.env.siteAddress}/api/user/profile/banner`,
+      { userId: req.session.user.userId, profileBanner_url: req.body.profileBanner_url },
+      `${profileUrl}/edit`,
+      res
+    );
+
+    if (!res.sent) return res.redirect(profileUrl);
+    return res;
+  });
+
   app.post(baseEndpoint + "/user/profile/personal", async function (req, res) {
     if (!requireLogin(req, res)) return;
     req.body.userId = req.session.user.userId;

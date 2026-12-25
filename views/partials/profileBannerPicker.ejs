@@ -1,0 +1,23 @@
+<%# Lets a player pick their profile banner from the photo library. Needs imageLibrary and profileApiData. %>
+<%
+    const chosen = imageLibrary.some((photo) => photo.url === profileApiData.profileBanner_url) ? profileApiData.profileBanner_url : "";
+%>
+<form action="<%= process.env.siteAddress %>/redirect/web/user/profile/banner" method="post">
+    <fieldset>
+        <legend class="form-label fw-semibold fs-6 mb-1">Banner photo</legend>
+        <p class="form-text mt-0">Choose the photo behind your name at the top of your profile.</p>
+        <div class="banner-photo-grid">
+            <label class="banner-photo">
+                <input type="radio" name="profileBanner_url" value="" <%= chosen ? "" : "checked" %>>
+                <span class="banner-photo-rotate"><i class="fa-solid fa-shuffle me-2" aria-hidden="true"></i>Rotate photos</span>
+            </label>
+            <% imageLibrary.forEach((photo, i) => { %>
+                <label class="banner-photo">
+                    <input type="radio" name="profileBanner_url" value="<%= photo.url %>" <%= photo.url === chosen ? "checked" : "" %>>
+                    <img src="<%= photo.thumb %>" alt="Photo <%= i + 1 %>" loading="lazy" width="400" height="200">
+                </label>
+            <% }); %>
+        </div>
+    </fieldset>
+    <button type="submit" class="btn btn-main mt-3">Update Banner Photo</button>
+</form>
