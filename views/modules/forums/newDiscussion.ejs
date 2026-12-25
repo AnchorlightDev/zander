@@ -38,7 +38,7 @@
             <div class="mb-3">
               <label class="form-label" for="discussionContent">Content</label>
               <%- include("../../partials/summerNoteEditor.ejs", {
-                editorElementName: "discussionContent",
+                editorElementName: "discussionContent", editorMentions: true,
                 editorPOSTElementName: "content",
                 editorElementText: ""
               }) %>

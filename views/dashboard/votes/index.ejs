@@ -1,0 +1,178 @@
+<%- include("../../admin/_head.ejs", { pageTitle }) %>
+<%- include("../../admin/_topbar.ejs") %>
+<%- include("../../admin/_sidebar.ejs") %>
+
+<% const serverName = (slug) => (servers.find((server) => server.slug === slug) || { name: slug }).name; %>
+
+<div id="wpcontent">
+  <div id="wpbody-content">
+    <div class="wrap">
+      <div class="d-flex justify-content-between flex-wrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+        <h1 class="h2"><i class="fa-solid fa-check-to-slot me-2"></i>Votes</h1>
+        <a class="btn btn-outline-secondary" href="/vote" target="_blank" rel="noopener">View public page</a>
+      </div>
+
+      <%- include("../../admin/_notices.ejs") %>
+
+      <% if (!features.votes) { %>
+        <div class="alert alert-warning">The Votes module is off, so the public page is hidden and votes are ignored. Turn it on under <a href="/dashboard/modules">Modules</a>.</div>
+      <% } %>
+      <% if (unknownServices.length) { %>
+        <div class="alert alert-info">
+          Votes arrived from service names that match no site below, so they were not rewarded:
+          <% unknownServices.forEach(function (name) { %><code class="me-2"><%= name %></code><% }) %>
+          Add a site with that exact service name to count them from now on.
+        </div>
+      <% } %>
+
+      <details class="card shadow-sm mb-4" <%= recentVotes.length ? "" : "open" %>>
+        <summary class="card-header fw-semibold">How to receive votes</summary>
+        <div class="card-body">
+          <ol class="mb-0">
+            <li>Install a vote receiver such as NuVotifier on a Paper server that runs <code>zander-addon</code> (this version or newer).</li>
+            <li>On each voting site, enter the address, port and key from the vote receiver.</li>
+            <li>Send a test vote from the site. If its service name is not known yet, it shows up at the top of this page.</li>
+          </ol>
+        </div>
+      </details>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-header fw-semibold">Voting sites</div>
+        <div class="card-body">
+          <% [...sites, null].forEach(function (site) {
+               const id = site ? site.siteId : "new"; %>
+            <form method="post" action="/dashboard/votes/sites<%= site ? "/" + site.siteId : "" %>" class="row g-2 align-items-end <%= site ? "mb-3 pb-3 border-bottom" : "" %>">
+              <div class="col-md-3">
+                <label class="form-label small mb-1" for="name-<%= id %>">Name</label>
+                <input class="form-control form-control-sm" id="name-<%= id %>" name="name" maxlength="<%= limits.name %>" value="<%= site ? site.name : "" %>" required>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small mb-1" for="url-<%= id %>">Link to vote</label>
+                <input class="form-control form-control-sm" type="url" id="url-<%= id %>" name="url" maxlength="<%= limits.url %>" value="<%= site ? site.url : "" %>" placeholder="https://" required>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small mb-1" for="service-<%= id %>">Service name</label>
+                <input class="form-control form-control-sm" id="service-<%= id %>" name="serviceName" maxlength="<%= limits.serviceName %>" value="<%= site ? site.serviceName : "" %>" required>
+              </div>
+              <div class="col-md-1">
+                <label class="form-label small mb-1" for="position-<%= id %>">Order</label>
+                <input class="form-control form-control-sm" type="number" id="position-<%= id %>" name="position" value="<%= site ? site.position : sites.length + 1 %>">
+              </div>
+              <div class="col-md-2 d-flex gap-2">
+                <button class="btn btn-sm btn-primary" type="submit"><%= site ? "Save" : "Add site" %></button>
+                <% if (site) { %>
+                  <button class="btn btn-sm btn-outline-danger" type="submit" formaction="/dashboard/votes/sites/<%= site.siteId %>/delete" formnovalidate onclick="return confirm('Delete this voting site? Its votes stay on the leaderboard.');">Delete</button>
+                <% } %>
+              </div>
+            </form>
+          <% }) %>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-header fw-semibold">Rewards</div>
+        <div class="card-body">
+          <p class="text-muted small">
+            Every command here runs on the server console, once the player is online on that server.
+            <strong>Every vote</strong> can use <code>{{ username }}</code> and <code>{{ site }}</code>.
+            <strong>Top voter of the month</strong> runs after each month ends (UTC) and can use <code>{{ username }}</code>, <code>{{ votes }}</code> and <code>{{ month }}</code>. If players tie, they all win.
+            <a href="/dashboard/settings?section=<%= encodeURIComponent('module:votes') %>">Choose a Discord channel</a> to post the winners there.
+            A server only gets its commands if its name here matches <code>server-name</code> in its <code>zander-addon</code> config.
+          </p>
+          <% if (rewards.length) { %>
+            <div class="table-responsive">
+              <table class="table align-middle">
+                <thead><tr><th scope="col">Given for</th><th scope="col">Server</th><th scope="col">Reward</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                  <% rewards.forEach(function (reward) { %>
+                    <tr>
+                      <td><%= reward.monthly ? "Top voter of the month" : "Every vote" %></td>
+                      <td><%= reward.rankGroup && reward.serverSlug === "any" ? "Any server" : serverName(reward.serverSlug) %></td>
+                      <td><% if (reward.rankGroup) { %>Rank <strong><%= reward.rankGroup %></strong> for the next month<% } else { %><code><%= reward.command %></code><% } %></td>
+                      <td class="text-end">
+                        <form method="post" action="/dashboard/votes/rewards/<%= reward.rewardId %>/delete" onsubmit="return confirm('Delete this reward? Rewards already earned are still given.');">
+                          <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                        </form>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+          <form method="post" action="/dashboard/votes/rewards" class="row g-2 align-items-end">
+            <div class="col-md-3">
+              <label class="form-label small mb-1" for="rewardMonthly">Given for</label>
+              <select class="form-select form-select-sm" id="rewardMonthly" name="monthly">
+                <option value="0">Every vote</option>
+                <option value="1">Top voter of the month</option>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small mb-1" for="rewardServer">Server</label>
+              <select class="form-select form-select-sm" id="rewardServer" name="serverSlug">
+                <% servers.forEach(function (server) { %><option value="<%= server.slug %>"><%= server.name %></option><% }) %>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small mb-1" for="rewardCommand">Command</label>
+              <input class="form-control form-control-sm" id="rewardCommand" name="command" maxlength="<%= limits.command %>" placeholder="give {{ username }} diamond 1" required>
+            </div>
+            <div class="col-md-2"><button class="btn btn-sm btn-primary" type="submit">Add reward</button></div>
+          </form>
+
+          <h2 class="h6 border-top mt-4 pt-3">Give the top voter a rank</h2>
+          <p class="text-muted small">
+            The winner gets this rank when the month ends and holds it until the end of the next month (UTC).
+            LuckPerms then removes it by itself. They do not have to be online.
+          </p>
+          <% if (!ranks.length) { %>
+            <p class="text-muted mb-0">No ranks could be loaded from LuckPerms.</p>
+          <% } else { %>
+            <form method="post" action="/dashboard/votes/ranks" class="row g-2 align-items-end">
+              <div class="col-md-4">
+                <label class="form-label small mb-1" for="topRank">Rank</label>
+                <select class="form-select form-select-sm" id="topRank" name="rankGroup" required>
+                  <option value="">Choose a rank</option>
+                  <% ranks.forEach(function (rank) { %><option value="<%= rank %>"><%= rank %></option><% }) %>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small mb-1" for="topRankServer">Run on</label>
+                <select class="form-select form-select-sm" id="topRankServer" name="serverSlug">
+                  <% servers.forEach(function (server) { %><option value="<%= server.slug %>"><%= server.slug === "any" ? "Any server (shared LuckPerms)" : server.name %></option><% }) %>
+                </select>
+              </div>
+              <div class="col-md-2"><button class="btn btn-sm btn-primary" type="submit">Add rank</button></div>
+            </form>
+          <% } %>
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="card-header fw-semibold">Recent votes</div>
+        <% if (!recentVotes.length) { %>
+          <div class="card-body text-muted">No votes received yet.</div>
+        <% } else { %>
+          <div class="table-responsive">
+            <table class="table mb-0">
+              <thead><tr><th scope="col">Player</th><th scope="col">Service name</th><th scope="col">When (UTC)</th><th scope="col">Result</th></tr></thead>
+              <tbody>
+                <% recentVotes.forEach(function (vote) { %>
+                  <tr>
+                    <td><%= vote.username %></td>
+                    <td><%= vote.serviceName %></td>
+                    <td><%= new Date(vote.votedAt).toISOString().slice(0, 16).replace("T", " ") %></td>
+                    <td><span class="badge text-bg-<%= vote.counted ? "success" : "secondary" %>"><%= vote.counted ? "Counted" : "Unknown site" %></span></td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </div>
+    </div>
+  </div>
+</div>
+
+<%- include("../../admin/_footer.ejs") %>

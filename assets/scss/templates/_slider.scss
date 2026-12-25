@@ -15,12 +15,15 @@
   .hero-slide {
     position: absolute;
     inset: 0;
+    background-image: var(--slide);
     background-size: cover;
     background-position: center;
     opacity: 0;
     transition: opacity 1.5s ease-in-out;
 
     &.active { opacity: 1; }
+
+    @media (max-width: 767px) { background-image: var(--slide-small); }
 
     @media (prefers-reduced-motion: reduce) { transition: none; }
   }

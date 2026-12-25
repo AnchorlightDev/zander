@@ -94,6 +94,7 @@ export function staticSitemapPages(features = {}) {
     { url: "/appeal", priority: "0.5", changefreq: "monthly" },
     features.report && { url: "/report", priority: "0.5", changefreq: "monthly" },
     features.resources && { url: "/resources", priority: "0.5", changefreq: "weekly" },
+    features.votes && { url: "/vote", priority: "0.5", changefreq: "daily" },
     features.contact && { url: "/contact", priority: "0.4", changefreq: "yearly" },
     { url: "/rules", priority: "0.6", changefreq: "monthly" },
     { url: "/terms", priority: "0.3", changefreq: "monthly" },

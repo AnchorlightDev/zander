@@ -18,6 +18,8 @@ import { getPunishmentLog, parsePunishmentFilters } from "../services/punishment
 
 import dashboardSiteRoutes from "./dashboard/index.js";
 import sessionRoutes from "./sessionRoutes.js";
+import accountSecurityRoutes from "./accountSecurityRoutes.js";
+import voteRoutes from "./voteRoutes.js";
 import policySiteRoutes from "./policyRoutes.js";
 import redirectSiteRoutes from "./redirectRoutes.js";
 import profileSiteRoutes from "./profileRoutes.js";
@@ -89,6 +91,8 @@ export default function applicationSiteRoutes(
 ) {
   dashboardSiteRoutes(app, client, fetch, moment, config, db, features, lang);
   sessionRoutes(app, client, fetch, moment, config, db, features, lang);
+  accountSecurityRoutes(app, config, features);
+  voteRoutes(app, config, features);
   profileSiteRoutes(app, client, fetch, moment, config, db, features, lang);
   forumSiteRoutes(app, client, fetch, moment, config, db, features, lang);
   policySiteRoutes(app, config, features);

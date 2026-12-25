@@ -1,3 +1,4 @@
+<%# editorMentions: true suggests usernames after @ (forum posts). -%>
 <textarea id="<%= editorElementName %>" name="<%= editorPOSTElementName %>"><%= editorElementText %></textarea>
 <div id="<%= editorElementName %>-validation" class="text-danger small mt-1" style="display:none;">Post content cannot be empty.</div>
 
@@ -204,7 +205,21 @@
             }
           }
         },
-        hint: {
+        hint: [<% if (typeof editorMentions !== "undefined" && editorMentions) { %>{
+            match: /(?<![\w@/.])@(\.?\w{2,16})$/,
+            search: function (typed, callback) {
+              $.getJSON('/forums/mentions', { q: typed }).done(function (players) {
+                // Typing may have moved on while this loaded.
+                var word = $('#<%= editorElementName %>').summernote('getLastRange').getWordRange().toString();
+                callback(word.endsWith('@' + typed) ? players : []);
+                hint.$content.find('.note-hint-item').first().addClass('active'); // Enter picks it
+              });
+            },
+            template: function (player) {
+              return $('<span>').append($('<img alt="" width="20" height="20">').attr('src', player.head), document.createTextNode('@' + player.username));
+            },
+            content: function (player) { return '@' + player.username + '\u00a0'; }
+        }, <% } %>{
             match: /:([\-+\w]+)$/,
             search: function (keyword, callback) {
             callback($.grep(emojis, function (item) {
@@ -222,8 +237,22 @@
             }
             return '';
             }
-        }
+        }]
     });
+
+    // Summernote 0.8.20 for Bootstrap 5 looks for its suggestion list under a
+    // class that build does not have, so suggestions never appeared.
+    var editor = $('#<%= editorElementName %>').data('summernote');
+    var hint = editor && editor.modules.hintPopover;
+    if (hint && hint.$popover && !hint.$content.length) {
+      hint.$content = hint.$popover.find('.popover-body');
+      hint.$content.on('mousedown', '.note-hint-item', function (e) {
+        e.preventDefault(); // keep the cursor in the editor
+        hint.$content.find('.active').removeClass('active');
+        $(this).addClass('active');
+        hint.replace();
+      });
+    }
 
 
   });

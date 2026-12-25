@@ -4,7 +4,7 @@ version: ${project.version}
 author: ModularSoft
 api-version: 1.21
 # Enable after Multiverse so its worlds exist when holograms load; any still missing are retried on WorldLoadEvent.
-softdepend: [Multiverse-Core]
+softdepend: [Multiverse-Core, Votifier, VotifierPlus]
 
 commands:
   policy:

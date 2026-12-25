@@ -371,6 +371,16 @@ export const adminPages = [
     group: "Community",
     sortOrder: 23,
   },
+  {
+    slug: "votes",
+    title: "Votes",
+    menuTitle: "Votes",
+    icon: "fa-solid fa-check-to-slot",
+    capability: "zander.web.votes",
+    path: "/dashboard/votes",
+    group: "Community",
+    sortOrder: 23.5,
+  },
   // ── Content — custom pages, menus and resources ─────────────────────────
   {
     slug: "hero",

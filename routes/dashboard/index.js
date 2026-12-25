@@ -29,8 +29,10 @@ import dashboardFormsRoute from "./forms.js";
 import dashboardPagesRoute from "./pages.js";
 import dashboardMenusRoute from "./menus.js";
 import dashboardResourcesRoute from "./resources.js";
+import dashboardVotesRoute from "./votes.js";
 import dashboardHeroRoute from "./hero.js";
 import { hasStaffFlag } from "../../lib/permissions/staffFlag.mjs";
+import { staffNeedSecondStep } from "../../lib/twoFactor.mjs";
 
 export default function dashboardSiteRoutes(
   app,
@@ -112,6 +114,14 @@ export default function dashboardSiteRoutes(
     if (!refreshedPermissions) return; // still loading: keep the current permissions for this page
     const rankSlugs = refreshedPermissions.userRanks || [];
 
+    // Signed in as a player with only a password, and has since become staff:
+    // end the session, so staff access always follows a second step.
+    if (req.session.user.withoutSecondStep && staffNeedSecondStep(refreshedPermissions, features)) {
+      delete req.session.user;
+      req.session.authenticated = false;
+      return;
+    }
+
     req.session.user.permissions = refreshedPermissions;
     req.session.user.ranks = rankSlugs.map((rankSlug) => ({ rankSlug }));
     req.session.user.isStaff = hasStaffFlag(refreshedPermissions);
@@ -167,4 +177,5 @@ export default function dashboardSiteRoutes(
   dashboardMenusRoute(app, config, db, features, lang);
   dashboardResourcesRoute(app, config, db, features, lang);
   dashboardHeroRoute(app, config, db, features, lang);
+  dashboardVotesRoute(app, config, db, features);
 }

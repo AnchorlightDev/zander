@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import ejs from "ejs";
-import { MAX_FALLBACK_SLIDES, bundledThumbName, fallbackSlides, liveSlides, photoLibrary, pickActiveProfile, profileSlides } from "../../lib/hero/slides.mjs";
+import { MAX_FALLBACK_SLIDES, bundledBannerNames, bundledThumbName, fallbackSlides, liveSlides, photoLibrary, pickActiveProfile, profileSlides, withBannerSizes } from "../../lib/hero/slides.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -106,6 +106,38 @@ describe("photoLibrary", () => {
   });
 });
 
+describe("withBannerSizes", () => {
+  const image = (url) => ({ type: "IMAGE", url });
+
+  it("points bundled images at their screen-size and phone-size copies", () => {
+    const slide = withBannerSizes(image("/images/globalImages/Crystal%20House%20%28new%29.png"), () => true);
+    expect(slide.url).toBe("/images/globalImageBanners/Crystal%20House%20%28new%29.webp");
+    expect(slide.smallUrl).toBe("/images/globalImageBanners/Crystal%20House%20%28new%29.small.webp");
+  });
+
+  it("asks Cloudinary for both sizes", () => {
+    const slide = withBannerSizes(image("https://res.cloudinary.com/demo/image/upload/v1/x.jpg"), () => false);
+    expect(slide.url).toBe("https://res.cloudinary.com/demo/image/upload/c_limit,w_1920,q_auto,f_auto/v1/x.jpg");
+    expect(slide.smallUrl).toContain("w_1000");
+  });
+
+  it("keeps images it has no copies of, and videos", () => {
+    for (const url of ["/images/globalImages/new.png", "https://cdn.test/a.png"]) {
+      expect(withBannerSizes(image(url), () => false)).toEqual({ type: "IMAGE", url, smallUrl: url });
+    }
+    const video = { type: "VIDEO", url: "https://res.cloudinary.com/demo/video/upload/x.mp4" };
+    expect(withBannerSizes(video, () => true)).toBe(video);
+  });
+
+  it("has copies for every bundled image (scripts/makeBannerCopies.sh)", () => {
+    const copies = new Set(readdirSync(join(root, "assets/images/globalImageBanners")));
+    const missing = readdirSync(join(root, "assets/images/globalImages"))
+      .flatMap((file) => Object.values(bundledBannerNames(file)))
+      .filter((name) => !copies.has(name));
+    expect(missing).toEqual([]);
+  });
+});
+
 describe("bundled image thumbnails", () => {
   it("exist for every bundled image", () => {
     const files = readdirSync(join(root, "assets/images/globalImages"));
@@ -120,7 +152,7 @@ describe("banner templates", () => {
 
   it("loads only the first slide with the page", async () => {
     const html = await render("partials/bannerSlides.ejs", { slides });
-    expect(html).toContain("background-image:url('https://cdn.test/a.jpg')");
+    expect(html).toContain("--slide:url('https://cdn.test/a.jpg')");
     expect(html).toContain('data-src="https://cdn.test/b.mp4"');
     expect(html).toContain('data-src="https://cdn.test/c.jpg"');
     expect(html.match(/hero-slide active/g)).toHaveLength(1);

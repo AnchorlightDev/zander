@@ -902,8 +902,15 @@ input[type="email"]:focus, input[type="password"]:focus, input[type="text"]:focu
     height: 100%;
     opacity: 0;
     transition: opacity 1.5s ease;
+    background-image: var(--slide);
     background-size: cover;
     background-position: center;
+}
+/* A copy sized for phones, about a third of the download. */
+@media (max-width: 767px) {
+    .hero-slide {
+        background-image: var(--slide-small);
+    }
 }
 .hero-slide.active {
     opacity: 1;
@@ -2829,6 +2836,42 @@ a:focus {
   padding-left: 1rem;
   color: #475569;
   font-style: italic;
+}
+
+/* Name and emoji suggestions in the post editor. */
+.note-hint-popover {
+    position: absolute;
+    max-width: 260px;
+}
+
+.note-hint-popover .popover-body {
+    padding: 4px;
+}
+
+.note-hint-popover .note-hint-item {
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.note-hint-popover .note-hint-item.active,
+.note-hint-popover .note-hint-item:hover {
+    background-color: #0d6efd;
+    color: #fff;
+}
+
+.forums-mention {
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.forums-mention img,
+.note-hint-item img {
+    display: inline-block;
+    margin-right: 4px;
+    border-radius: 3px;
+    vertical-align: text-bottom;
 }
 
 .forums-reply-context {

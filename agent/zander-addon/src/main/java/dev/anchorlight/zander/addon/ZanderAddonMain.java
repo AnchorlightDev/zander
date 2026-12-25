@@ -15,6 +15,7 @@ import dev.anchorlight.zander.addon.service.BridgeService;
 import dev.anchorlight.zander.addon.service.FreezeService;
 import dev.anchorlight.zander.addon.service.PolicyService;
 import dev.anchorlight.zander.addon.service.StoreCommandService;
+import dev.anchorlight.zander.addon.service.VoteService;
 
 public class ZanderAddonMain extends JavaPlugin {
     @Getter
@@ -28,6 +29,7 @@ public class ZanderAddonMain extends JavaPlugin {
     @Getter
     private BridgeService bridgeService;
     private HologramManager hologramManager;
+    private VoteService voteService;
 
     @Override
     public void onEnable() {
@@ -64,6 +66,11 @@ public class ZanderAddonMain extends JavaPlugin {
             getLogger().info("Bridge processor enabled for server: " + getConfig().getString("server-name", "survival"));
         }
 
+        if (getConfig().getBoolean("votes.enabled", true)) {
+            voteService = new VoteService(this);
+            voteService.start();
+        }
+
         getCommand("policy").setExecutor(new PolicyCommand(this, policyService));
         getCommand("social").setExecutor(new SocialCommand(socialGUI));
         getCommand("freeze").setExecutor(new FreezeCommand(freezeService));
@@ -76,6 +83,7 @@ public class ZanderAddonMain extends JavaPlugin {
     @Override
     public void onDisable() {
         if (hologramManager != null) hologramManager.stop();
+        if (voteService != null) voteService.stop();
         getLogger().info("Zander Addon has been disabled.");
     }
 }

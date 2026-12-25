@@ -1,0 +1,104 @@
+<%- include("../modules/header.ejs", {
+    pageTitle: pageTitle,
+    pageDescription: "Manage how you sign in.",
+    // Auth / account utility page: never useful in search results.
+    pageRobots: "noindex, follow"
+}) %>
+
+<%- include("../modules/navigationBar.ejs") %>
+
+<%- include("../partials/miniHeader.ejs", {
+  headerTitle: "Account Security",
+  backgroundImage: globalImage
+}) %>
+
+<section class="section auth-page">
+  <div class="container">
+    <div class="row justify-content-center">
+      <div class="col-lg-8 col-xl-7">
+        <div class="auth-card">
+          <h2 class="auth-title h3">Authenticator app</h2>
+          <p class="auth-subtitle">
+            Asks for a code from your phone after your password, so a stolen password isn't enough to sign in.
+            Signing in with Discord doesn't ask for this code, so turn on two-factor authentication in Discord too.
+          </p>
+
+          <% if (req.cookies.alertType) { %>
+            <%- include("../partials/alert.ejs", {
+              alertType: req.cookies.alertType,
+              content: req.cookies.alertContent
+            }) %>
+          <% } %>
+
+          <% if (recoveryCodes) { %>
+            <div class="alert alert-success" role="status">
+              <strong>Save these recovery codes now.</strong> We can't show them again. Each one signs you in once if you lose your phone.
+            </div>
+            <ul class="list-unstyled row row-cols-1 row-cols-sm-2 g-2 font-monospace">
+              <% recoveryCodes.forEach(function (code) { %><li class="col"><%= code %></li><% }) %>
+            </ul>
+            <a href="/account/security" class="btn btn-primary">I've saved them</a>
+
+          <% } else if (!hasPassword) { %>
+            <p class="mb-0">You sign in with Discord and have no website password, so there's nothing to set up here.</p>
+
+          <% } else if (twoFactor) { %>
+            <p>
+              <span class="badge bg-success">On</span>
+              since <%= new Date(twoFactor.enabledAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" }) %>.
+              <%= twoFactor.recoveryCodesLeft %> recovery code<%= twoFactor.recoveryCodesLeft === 1 ? "" : "s" %> left.
+            </p>
+            <form method="post" action="<%= process.env.siteAddress %>/account/security/recovery-codes">
+              <%- include("../partials/session/passwordField.ejs", {
+                id: "password",
+                name: "password",
+                label: "Password",
+                autocomplete: "current-password"
+              }) %>
+              <div class="mb-3">
+                <label for="code" class="form-label">Code from your app, or a recovery code</label>
+                <input type="text" class="form-control" id="code" name="code" autocomplete="one-time-code" spellcheck="false" maxlength="24" required>
+              </div>
+              <button type="submit" class="btn btn-primary">Get new recovery codes</button>
+              <button type="submit" class="btn btn-outline-danger" formaction="<%= process.env.siteAddress %>/account/security/disable">Turn off</button>
+            </form>
+
+          <% } else if (setup) { %>
+            <ol class="ps-3">
+              <li class="mb-3">
+                Scan this with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.
+                <div class="my-3 bg-white border rounded" style="width:200px;" role="img" aria-label="QR code for your authenticator app"><%- setup.qr %></div>
+                On this phone already? <a href="<%= setup.uri %>">Open it in your app</a>, or enter this key by hand:
+                <code class="d-block mt-1"><%= setup.secret %></code>
+              </li>
+              <li>
+                <form method="post" action="<%= process.env.siteAddress %>/account/security/confirm">
+                  <label for="code" class="form-label">Enter the 6-digit code the app shows</label>
+                  <input type="text" class="form-control mb-3" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+                  <button type="submit" class="btn btn-primary">Turn on</button>
+                </form>
+              </li>
+            </ol>
+            <form method="post" action="<%= process.env.siteAddress %>/account/security/cancel">
+              <button type="submit" class="btn btn-link px-0">Cancel</button>
+            </form>
+
+          <% } else { %>
+            <p><span class="badge bg-secondary">Off</span></p>
+            <form method="post" action="<%= process.env.siteAddress %>/account/security/start">
+              <%- include("../partials/session/passwordField.ejs", {
+                id: "password",
+                name: "password",
+                label: "Confirm your password",
+                autocomplete: "current-password"
+              }) %>
+              <button type="submit" class="btn btn-primary">Set up</button>
+            </form>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<%- include("../modules/footer.ejs") %>

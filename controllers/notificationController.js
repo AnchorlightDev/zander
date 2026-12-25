@@ -1,6 +1,6 @@
 import db from "./databaseController.js";
 import webPush from "web-push";
-import { FORUM_REPLY_NOTIFICATION, forumReplyUrlPrefix } from "../lib/forums/forumReplyUrl.mjs";
+import { FORUM_MENTION_NOTIFICATION, FORUM_REPLY_NOTIFICATION, forumReplyUrlPrefix } from "../lib/forums/forumReplyUrl.mjs";
 
 const VAPID_READY = !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 if (VAPID_READY) {
@@ -270,14 +270,14 @@ export async function refreshUnreadForumNotifications(userIds, discussionId, mes
   return new Set(rows.map((row) => row.userId));
 }
 
-/** Opening a discussion reads its reply notifications. Returns whether any were unread. */
+/** Opening a discussion reads its reply and mention notifications. Returns whether any were unread. */
 export async function markForumNotificationsRead(userId, discussionId) {
   if (!(await ensureNotificationTable())) return false;
 
   return new Promise((resolve, reject) => {
     db.query(
-      "UPDATE userNotifications SET isRead = 1 WHERE userId = ? AND isRead = 0 AND notificationType = ? AND url LIKE ?",
-      [userId, FORUM_REPLY_NOTIFICATION, `${forumReplyUrlPrefix(discussionId)}%`],
+      "UPDATE userNotifications SET isRead = 1 WHERE userId = ? AND isRead = 0 AND notificationType IN (?, ?) AND url LIKE ?",
+      [userId, FORUM_REPLY_NOTIFICATION, FORUM_MENTION_NOTIFICATION, `${forumReplyUrlPrefix(discussionId)}%`],
       (err, results) => (err ? reject(err) : resolve(results.affectedRows > 0)),
     );
   });

@@ -43,6 +43,13 @@ bridge:
   enabled: true
   poll-interval-seconds: 4
 
+# --- Votes ---
+# Passes server list votes from NuVotifier (or another Votifier plugin) on this
+# server to the website, using the api-key above. Rewards are set up at
+# Dashboard -> Votes and arrive through the Bridge Processor, so keep it on.
+votes:
+  enabled: true
+
 # --- Policy Book ---
 policy-book:
   enabled: false

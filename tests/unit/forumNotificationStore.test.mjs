@@ -29,6 +29,6 @@ describe("stored forum notifications", () => {
 
   it("marks one person's notifications for a discussion as read", async () => {
     expect(await markForumNotificationsRead(2, 4)).toBe(true);
-    expect(query.mock.calls[0][1]).toEqual([2, "forum_reply", "/forums/discussion/4#post-%"]);
+    expect(query.mock.calls[0][1]).toEqual([2, "forum_reply", "forum_mention", "/forums/discussion/4#post-%"]);
   });
 });

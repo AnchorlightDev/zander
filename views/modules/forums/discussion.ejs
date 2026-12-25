@@ -616,7 +616,7 @@
                 <button type="button" class="btn btn-sm btn-outline-secondary" id="forum-reply-target-clear">Cancel</button>
               </div>
               <%- include("../../partials/summerNoteEditor.ejs", {
-                editorElementName: "discussionReply",
+                editorElementName: "discussionReply", editorMentions: true,
                 editorPOSTElementName: "content",
                 editorElementText: ""
               }) %>

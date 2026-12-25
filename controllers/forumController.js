@@ -581,6 +581,8 @@ export async function updateDiscussion(discussionId, { title, content, editorUse
 
   let titleChanged = false;
   let contentChanged = false;
+  let previousContent;
+  let originalPostId;
 
   if (title && title !== discussion.title) {
     titleChanged = true;
@@ -598,6 +600,8 @@ export async function updateDiscussion(discussionId, { title, content, editorUse
     const originalPost = await getOriginalPost(discussionId);
     if (originalPost && originalPost.content !== content) {
       contentChanged = true;
+      previousContent = originalPost.content;
+      originalPostId = originalPost.postId;
       await recordPostRevision(originalPost.postId, editorUserId, originalPost.content);
 
       await query(
@@ -623,6 +627,8 @@ export async function updateDiscussion(discussionId, { title, content, editorUse
       categoryId: discussion.categoryId,
       titleChanged,
       contentChanged,
+      previousContent,
+      postId: originalPostId,
       origin,
     });
   }
@@ -723,7 +729,7 @@ export async function createReply({
 /** What a reply notification needs to know about a post. */
 export async function getReplyForNotification(postId) {
   const [row] = await query(
-    `SELECT p.postId, p.userId, p.isOriginal, d.discussionId, d.title, d.status,
+    `SELECT p.postId, p.userId, p.isOriginal, p.content, d.discussionId, d.title, d.status,
             c.viewPermission, u.username AS author
        FROM forumPosts p
        JOIN forumDiscussions d ON d.discussionId = p.discussionId
@@ -734,6 +740,50 @@ export async function getReplyForNotification(postId) {
     [postId]
   );
   return row || null;
+}
+
+/** The opening post of a discussion, as { postId, content }. */
+export function getOpeningPost(discussionId) {
+  return getOriginalPost(discussionId);
+}
+
+/** Lower-case name -> { username, uuid }, for the names that belong to an account. */
+export async function findMentionedUsers(names) {
+  if (!names.length) return new Map();
+  const rows = await query(
+    `SELECT username, uuid FROM users WHERE username IN (${names.map(() => "?").join(",")}) AND is_placeholder = 0`,
+    names
+  );
+  return new Map(rows.map((row) => [row.username.toLowerCase(), row]));
+}
+
+/**
+ * The accounts behind some mentioned names, except the author, anyone who muted
+ * the discussion, and accounts that cannot sign in.
+ */
+export async function getMentionRecipients(names, discussionId, authorId) {
+  if (!names.length) return [];
+  return query(
+    `SELECT u.userId, u.username, u.uuid
+       FROM users u
+       LEFT JOIN forumDiscussionMutes m ON m.discussionId = ? AND m.userId = u.userId
+      WHERE u.username IN (${names.map(() => "?").join(",")})
+        AND m.userId IS NULL
+        AND u.userId <> ?
+        AND u.account_disabled = 0
+        AND u.is_placeholder = 0`,
+    [discussionId, ...names, authorId]
+  );
+}
+
+/** Accounts whose name starts with `prefix`, as { username, uuid }, for suggestions while typing a mention. */
+export async function suggestMentions(prefix, limit = 8) {
+  return query(
+    `SELECT username, uuid FROM users
+      WHERE username LIKE ? AND account_disabled = 0 AND is_placeholder = 0
+      ORDER BY username LIMIT ?`,
+    [`${prefix.replace(/[\\%_]/g, "\\$&")}%`, limit]
+  );
 }
 
 /**
@@ -822,6 +872,7 @@ export async function updatePost(postId, { content, editorUserId, origin = ORIGI
     postId,
     discussionId: post.discussionId,
     isOriginal: !!post.isOriginal,
+    previousContent: post.content,
     origin,
   });
 

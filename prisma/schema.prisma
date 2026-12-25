@@ -175,6 +175,9 @@ model users {
 
   emailVerifications           userEmailVerifications[]
   passwordResets               userPasswordResets[]
+  loginCodes                   userLoginCodes[]
+  recoveryCodes                userRecoveryCodes[]
+  twoFactor                    userTwoFactor?
 
   @@index([username])
   @@index([discordId])
@@ -209,6 +212,110 @@ model userPasswordResets {
   user       users    @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
   @@index([userId, createdAt], map: "userPasswordResets_userId_createdAt_idx")
+}
+
+/// Authenticator app for password sign-ins. One row per person who turned it on.
+model userTwoFactor {
+  userId       Int      @id
+  /// Encrypted, see lib/twoFactor.mjs.
+  secret       String   @db.VarChar(255)
+  /// Step of the last accepted code, so a code works only once.
+  lastUsedStep BigInt   @default(0)
+  enabledAt    DateTime @default(now()) @db.DateTime(3)
+
+  user         users    @relation(fields: [userId], references: [userId], onDelete: Cascade, map: "fk_userTwoFactor_users")
+}
+
+/// One-time codes for a lost phone. Deleted when used.
+model userRecoveryCodes {
+  userId   Int
+  codeHash String @db.Char(64)
+
+  user     users  @relation(fields: [userId], references: [userId], onDelete: Cascade, map: "fk_userRecoveryCodes_users")
+
+  @@id([userId, codeHash])
+}
+
+/// Emailed sign-in codes for staff without an authenticator app.
+model userLoginCodes {
+  loginCodeId Int       @id @default(autoincrement())
+  userId      Int
+  codeHash    String    @db.VarChar(255)
+  expiresAt   DateTime  @db.DateTime(3)
+  consumed    Boolean   @default(false)
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now()) @db.DateTime(3)
+  consumedAt  DateTime? @db.DateTime(3)
+
+  user        users     @relation(fields: [userId], references: [userId], onDelete: Cascade, map: "fk_userLoginCodes_users")
+
+  @@index([userId, createdAt], map: "userLoginCodes_userId_createdAt_idx")
+}
+
+/// Server lists players can vote on, shown at /vote.
+model voteSites {
+  siteId      Int    @id @default(autoincrement())
+  name        String @db.VarChar(100)
+  url         String @db.VarChar(500)
+  /// The name the site sends with each vote.
+  serviceName String @unique @db.VarChar(100)
+  position    Int    @default(0)
+}
+
+/// Console commands run for every counted vote, or for the top voter of each month.
+model voteRewards {
+  rewardId   Int    @id @default(autoincrement())
+  /// A server's proxy name, or "any" for whichever server the player is on.
+  serverSlug String @db.VarChar(64)
+  command    String @db.VarChar(500)
+  monthly    Boolean @default(false)
+  /// A LuckPerms group the top voter holds for the next month, instead of a command.
+  rankGroup  String? @db.VarChar(36)
+}
+
+/// Not called "votes": older installs still have that table from the first voting system.
+model serverListVotes {
+  voteId      Int      @id @default(autoincrement())
+  /// Hash that is the same when several servers report one vote.
+  dedupeKey   String   @unique @db.Char(64)
+  username    String   @db.VarChar(17)
+  serviceName String   @db.VarChar(100)
+  /// False when no site had this service name, so nothing was given.
+  counted     Boolean
+  votedAt     DateTime @db.DateTime(3)
+
+  deliveries  voteRewardDeliveries[]
+
+  @@index([votedAt])
+  @@index([username, votedAt])
+}
+
+/// The most active voters of each finished month; more than one after a tie.
+model voteMonthlyWinners {
+  /// YYYY-MM, in UTC.
+  month       String    @db.Char(7)
+  username    String    @db.VarChar(17)
+  total       Int
+  /// When they were posted in Discord.
+  announcedAt DateTime? @db.DateTime(3)
+
+  @@id([month, username])
+}
+
+/// Reward commands owed for a vote or a monthly win. They wait here until the player is online.
+model voteRewardDeliveries {
+  deliveryId Int       @id @default(autoincrement())
+  /// Empty for a monthly prize.
+  voteId     Int?
+  username   String    @db.VarChar(17)
+  serverSlug String    @db.VarChar(64)
+  command    String    @db.Text
+  /// When it was handed to the game server (executorTasks).
+  queuedAt   DateTime? @db.DateTime(3)
+
+  vote       serverListVotes? @relation(fields: [voteId], references: [voteId], onDelete: Cascade, map: "fk_voteRewardDeliveries_votes")
+
+  @@index([username, queuedAt])
 }
 
 model userVerifyLink {

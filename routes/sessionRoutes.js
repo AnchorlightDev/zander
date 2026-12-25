@@ -28,13 +28,22 @@ import {
   verifyPasswordResetCode,
 } from "../controllers/sessionController.js";
 import { sendMail } from "../controllers/emailController.js";
-import { checkRateLimit } from "../lib/rateLimiter.mjs";
+import {
+  consumeRecoveryCode,
+  createLoginCode,
+  getTwoFactor,
+  verifyAppCode,
+  verifyLoginCode,
+} from "../controllers/twoFactorController.js";
+import { checkRateLimit, hitBucket } from "../lib/rateLimiter.mjs";
+import { staffNeedSecondStep } from "../lib/twoFactor.mjs";
 import { hasStaffFlag } from "../lib/permissions/staffFlag.mjs";
 import { isSafeLocalPath } from "../lib/safeLocalPath.mjs";
 import crypto from "crypto";
 import { destroySessionsForUser } from "../lib/fastifyPrismaSessionStore.js";
 import {
   isPublicPasswordResetEligible,
+  maskEmail,
   webLoginBlockReason,
 } from "../controllers/userAccountState.js";
 // A real cost-12 hash (same cost as registration) of a throwaway string, used
@@ -64,6 +73,10 @@ export default function sessionSiteRoute(
   //
   const emailVerificationExpiryMinutes = 10;
   const passwordResetExpiryMinutes = 10;
+  const secondStepExpiryMinutes = 10;
+  const SECOND_STEP_WINDOW_MS = 15 * 60_000;
+  const MAX_SECOND_STEP_TRIES = 8;
+  const MAX_LOGIN_CODE_EMAILS = 5;
   const passwordRequirements = /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d).{8,}$/;
 
   const buildDiscordAuthorizeUrl = (state) => {
@@ -117,7 +130,12 @@ export default function sessionSiteRoute(
     console.error(`[SESSION] ${context}: ${message}${suffix}`);
   };
 
-  async function hydrateUserSession(req, userLoginData) {
+  /**
+   * `withoutSecondStep` marks a session opened with a password alone. That is
+   * fine for a player, but the permission refresh (routes/dashboard/index.js)
+   * ends such a session if the person turns out to be staff.
+   */
+  async function hydrateUserSession(req, userLoginData, { withoutSecondStep = false } = {}) {
     // Issue a fresh session id at the moment privilege is granted.
     //
     // Without this the id the visitor arrived with survives login, so anyone
@@ -159,9 +177,65 @@ export default function sessionSiteRoute(
       permissions: userPermissionData,
       permissionsRefreshedAt: Date.now(),
       isStaff,
+      ...(withoutSecondStep ? { withoutSecondStep: true } : {}),
     };
 
     await updateAudit_lastWebsiteLogin(new Date(), userLoginData.username);
+  }
+
+  /** Sign in after a password (and second step, when one was needed), then redirect. */
+  async function finishPasswordLogin(req, res, user, { rememberMe, withoutSecondStep = false, message }) {
+    await hydrateUserSession(req, user, { withoutSecondStep });
+
+    // Extend session to 30 days if "Remember Me" is checked
+    if (rememberMe) {
+      req.session.cookie.maxAge = 86400000 * 30; // 30 days
+    }
+
+    setBannerCookie("success", message || "Logged in successfully.", res);
+    const returnTo = isSafeLocalPath(req.session.returnTo) ? req.session.returnTo : null;
+    if (returnTo) {
+      delete req.session.returnTo;
+      return res.redirect(returnTo);
+    }
+    return res.redirect(`${process.env.siteAddress}/`);
+  }
+
+  /** Which second step this account needs after its password: "app", "email" or null. */
+  async function secondStepFor(user) {
+    if (await getTwoFactor(user.userId)) return "app";
+    return staffNeedSecondStep(await getUserPermissions(user), features) ? "email" : null;
+  }
+
+  /** Email a sign-in code. False when too many were sent to this account lately. */
+  async function sendLoginCode(user) {
+    const sent = hitBucket(`login-code-email:${user.userId}`, SECOND_STEP_WINDOW_MS);
+    if (sent.count > MAX_LOGIN_CODE_EMAILS) return false;
+
+    const code = await generateVerificationCode();
+    await createLoginCode(user.userId, code, new Date(Date.now() + secondStepExpiryMinutes * 60_000));
+    await sendMail(user.email, `Your ${config.siteConfiguration.siteName} sign-in code`, "loginCode.ejs", {
+      username: user.username,
+      code,
+      expiryMinutes: secondStepExpiryMinutes,
+      siteAddress: process.env.siteAddress,
+      siteName: config.siteConfiguration.siteName,
+    });
+    return true;
+  }
+
+  /** The sign-in waiting for its second step, or null when none or too old. */
+  function readPendingLogin(req) {
+    const pending = req.session.pendingLogin;
+    if (pending && Date.now() <= pending.expiresAt) return pending;
+    delete req.session.pendingLogin;
+    return null;
+  }
+
+  function restartLogin(req, res, message) {
+    delete req.session.pendingLogin;
+    setBannerCookie("warning", message, res);
+    return res.redirect("/login");
   }
 
   /** The Discord id set by the OAuth callback, or null if missing/tampered. */
@@ -333,26 +407,126 @@ export default function sessionSiteRoute(
         return res.redirect(`/register/minecraft`);
       }
 
-      await hydrateUserSession(req, user);
-      delete req.session.passwordReset;
+      const rememberMe = Boolean(req.body.rememberMe);
+      const method = await secondStepFor(user);
+      if (!method) return await finishPasswordLogin(req, res, user, { rememberMe, withoutSecondStep: true });
 
-      // Extend session to 30 days if "Remember Me" is checked
-      if (req.body.rememberMe) {
-        req.session.cookie.maxAge = 86400000 * 30; // 30 days
+      if (method === "email") {
+        try {
+          if (!(await sendLoginCode(user))) {
+            return restartLogin(req, res, "Too many sign-in codes were sent. Please wait 15 minutes, or sign in with Discord.");
+          }
+        } catch (mailError) {
+          logRouteError("send login code", mailError);
+          return restartLogin(req, res, "We couldn't email your sign-in code. Please try again soon, or sign in with Discord.");
+        }
       }
-
-      setBannerCookie("success", "Logged in successfully.", res);
-      const returnTo = isSafeLocalPath(req.session.returnTo) ? req.session.returnTo : null;
-      if (returnTo) {
-        delete req.session.returnTo;
-        return res.redirect(returnTo);
-      }
-      return res.redirect(`${process.env.siteAddress}/`);
+      req.session.pendingLogin = {
+        userId: user.userId,
+        method,
+        rememberMe,
+        email: method === "email" ? maskEmail(user.email) : null,
+        expiresAt: Date.now() + secondStepExpiryMinutes * 60_000,
+      };
+      return res.redirect("/login/verify");
     } catch (error) {
       logRouteError("local login attempt", error);
       setBannerCookie("danger", "Unable to log in, please try again soon.", res);
       return res.redirect(`/login`);
     }
+  });
+
+  app.get("/login/verify", async function (req, res) {
+    if (!await isFeatureWebRouteEnabled(app, features.web.login, req, res, features))
+      return;
+
+    const pending = readPendingLogin(req);
+    if (!pending || req.session.user) return res.redirect("/login");
+
+    res.header("content-type", "text/html; charset=utf-8").send(
+      await app.view("session/loginVerify", {
+      pageTitle: `Finish Signing In`,
+      config: config,
+      req: req,
+      features: features,
+      globalImage: await getGlobalImage(),
+      announcementWeb: await getWebAnnouncement(),
+      method: pending.method,
+      email: pending.email,
+      expiryMinutes: secondStepExpiryMinutes,
+    }));
+    return;
+  });
+
+  app.post("/login/verify", async function (req, res) {
+    if (!checkRateLimit(req, res, { windowMs: SECOND_STEP_WINDOW_MS, max: 20 })) return;
+    if (!await isFeatureWebRouteEnabled(app, features.web.login, req, res, features))
+      return;
+
+    const pending = readPendingLogin(req);
+    if (!pending) return restartLogin(req, res, "Your sign-in timed out. Please start again.");
+
+    // Counted per account, so changing IP address or starting again gives no
+    // extra guesses. Only someone who knows the password can use these up.
+    const tries = hitBucket(`second-step:${pending.userId}`, SECOND_STEP_WINDOW_MS);
+    if (tries.count > MAX_SECOND_STEP_TRIES) {
+      return restartLogin(req, res, "Too many wrong codes. Please wait 15 minutes, or sign in with Discord.");
+    }
+
+    try {
+      const user = await new UserGetter().byUserId(pending.userId);
+      if (!user || webLoginBlockReason(user)) {
+        return restartLogin(req, res, "We couldn't sign you in. Please contact the team for assistance.");
+      }
+
+      const { first, second, third, fourth, fifth, sixth, recoveryCode } = req.body;
+      const code = [first, second, third, fourth, fifth, sixth].join("").trim();
+      const usedRecoveryCode = pending.method === "app" && Boolean(recoveryCode);
+      let accepted;
+      if (usedRecoveryCode) accepted = await consumeRecoveryCode(user.userId, recoveryCode);
+      else if (pending.method === "app") accepted = await verifyAppCode(user.userId, code);
+      else accepted = await verifyLoginCode(user.userId, code);
+
+      if (!accepted) {
+        setBannerCookie("danger", "That code isn't right, has expired or was already used.", res);
+        return res.redirect("/login/verify");
+      }
+
+      let message;
+      if (usedRecoveryCode) {
+        const left = (await getTwoFactor(user.userId))?.recoveryCodesLeft ?? 0;
+        message = `Logged in. You have ${left} recovery code${left === 1 ? "" : "s"} left. You can get new ones under Account Security.`;
+      }
+      return await finishPasswordLogin(req, res, user, { rememberMe: pending.rememberMe, message });
+    } catch (error) {
+      logRouteError("second sign-in step", error);
+      return restartLogin(req, res, "Unable to log in, please try again soon.");
+    }
+  });
+
+  app.post("/login/verify/resend", async function (req, res) {
+    if (!checkRateLimit(req, res, { windowMs: SECOND_STEP_WINDOW_MS, max: 5 })) return;
+    if (!await isFeatureWebRouteEnabled(app, features.web.login, req, res, features))
+      return;
+
+    const pending = readPendingLogin(req);
+    if (!pending || pending.method !== "email") return res.redirect("/login");
+
+    try {
+      const user = await new UserGetter().byUserId(pending.userId);
+      if (!user) return res.redirect("/login");
+      if (await sendLoginCode(user)) {
+        pending.expiresAt = Date.now() + secondStepExpiryMinutes * 60_000;
+        req.session.pendingLogin = pending;
+        setBannerCookie("success", "We sent you a new code. Earlier codes no longer work.", res);
+      } else {
+        setBannerCookie("warning", "Too many codes were sent. Please wait 15 minutes, or sign in with Discord.", res);
+      }
+    } catch (error) {
+      logRouteError("resend login code", error);
+      setBannerCookie("danger", "We couldn't send a new code. Please try again soon, or sign in with Discord.", res);
+    }
+    return res.redirect("/login/verify");
   });
 
   app.get("/login/discord", async function (req, res) {
@@ -1297,7 +1471,14 @@ export default function sessionSiteRoute(
         return res.redirect("/login");
       }
 
-      await hydrateUserSession(req, userData);
+      const withoutSecondStep = Boolean(req.session.user.withoutSecondStep);
+      // Before hydrating: that starts a new session, and this one must end.
+      if (withoutSecondStep && staffNeedSecondStep(await getUserPermissions(userData), features)) {
+        await req.session.destroy();
+        setBannerCookie("info", "You now have staff access. Please sign in again to confirm it's you.", res);
+        return res.redirect("/login");
+      }
+      await hydrateUserSession(req, userData, { withoutSecondStep });
       setBannerCookie("success", "Permissions refreshed successfully.", res);
     } catch (err) {
       logRouteError("refresh session", err);

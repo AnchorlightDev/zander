@@ -1,0 +1,75 @@
+<%- include("modules/header.ejs", {
+    pageTitle: pageTitle,
+    pageDescription: pageDescription
+}) %>
+
+<%- include("modules/navigationBar.ejs") %>
+
+<%- include("partials/miniHeader.ejs", {
+  headerTitle: "Vote",
+  backgroundImage: globalImage
+}) %>
+
+<section class="section py-5">
+  <div class="container">
+    <div class="row g-5">
+      <div class="col-lg-8">
+        <h2 class="h4">Vote for us</h2>
+        <p>
+          Your votes help new players find <%= config.siteConfiguration.siteName %>. Enter your Minecraft username exactly when a site asks for it.
+          <% if (hasRewards) { %>You get a reward for each vote. If you're offline, it waits until you next join.<% } %>
+          <% if (hasPrizes) { %>The top voter each month wins a prize.<% } %>
+        </p>
+        <% if (mine) { %>
+          <p>You have voted <strong><%= mine.total %></strong> time<%= mine.total === 1 ? "" : "s" %> this month.</p>
+        <% } %>
+
+        <% if (!sites.length) { %>
+          <p class="text-muted">There are no voting sites yet. Check back soon.</p>
+        <% } else { %>
+          <ul class="list-group">
+            <% sites.forEach(function (site) {
+                 const last = mine && mine.lastVoted.get(site.serviceName.toLowerCase()); %>
+              <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2 py-3">
+                <div>
+                  <strong><%= site.name %></strong>
+                  <% if (last) { %>
+                    <div class="small text-muted">You last voted <span data-relative-time="<%= new Date(last).toISOString() %>"></span></div>
+                  <% } %>
+                </div>
+                <a class="btn btn-main" href="<%= site.url %>" target="_blank" rel="noopener" aria-label="Vote on <%= site.name %> (opens in a new tab)">Vote</a>
+              </li>
+            <% }) %>
+          </ul>
+        <% } %>
+      </div>
+
+      <div class="col-lg-4">
+        <h2 class="h4">Top voters this month</h2>
+        <% if (!topVoters.length) { %>
+          <p class="text-muted">No votes yet this month. Be the first!</p>
+        <% } else { %>
+          <ol class="list-group list-group-numbered">
+            <% topVoters.forEach(function (voter) { %>
+              <li class="list-group-item d-flex justify-content-between align-items-center">
+                <span class="ms-2 me-auto">
+                  <% if (voter.hasProfile) { %><a href="/profile/<%= encodeURIComponent(voter.username) %>"><%= voter.username %></a><% } else { %><%= voter.username %><% } %>
+                </span>
+                <span class="badge bg-primary rounded-pill"><%= voter.total %><span class="visually-hidden"> votes</span></span>
+              </li>
+            <% }) %>
+          </ol>
+        <% } %>
+        <% if (lastWinners.length) { %>
+          <p class="small text-muted mt-3 mb-0">
+            <%= lastMonth.name %> winner<%= lastWinners.length === 1 ? "" : "s" %>:
+            <strong><%= lastWinners.map((winner) => winner.username).join(", ") %></strong>
+            (<%= lastWinners[0].total %> vote<%= lastWinners[0].total === 1 ? "" : "s" %>)
+          </p>
+        <% } %>
+      </div>
+    </div>
+  </div>
+</section>
+
+<%- include("modules/footer.ejs") %>

@@ -10,7 +10,7 @@
  * every template through @fastify/view's defaultContext (app.js).
  */
 
-import { existsSync } from "fs";
+import { existsSync, readdirSync } from "fs";
 import { prisma } from "./databaseController.js";
 import { globalImageFiles } from "../lib/wrapped/pageAssets.js";
 import {
@@ -20,7 +20,13 @@ import {
   liveSlides,
   photoLibrary,
   singleSlide,
+  withBannerSizes,
 } from "../lib/hero/slides.mjs";
+
+/** Files in assets/images/globalImageBanners (scripts/makeBannerCopies.sh). */
+const bannerCopies = new Set(
+  existsSync("./assets/images/globalImageBanners") ? readdirSync("./assets/images/globalImageBanners") : []
+);
 
 const REFRESH_MS = 60_000;
 let cachedProfiles = [];
@@ -51,6 +57,10 @@ export function startHeroSync() {
  * photo leaves the library, so removing a photo also removes it from profiles.
  */
 export function bannerSlides(placement = "GLOBAL", chosenUrl = null) {
+  return pickSlides(placement, chosenUrl).map((slide) => withBannerSizes(slide, (name) => bannerCopies.has(name)));
+}
+
+function pickSlides(placement, chosenUrl) {
   if (chosenUrl && isLibraryPhoto(chosenUrl)) return singleSlide(chosenUrl);
   const slides = liveSlides(cachedProfiles, placement);
   if (slides.length || placement === "HOME") return slides;

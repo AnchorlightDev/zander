@@ -111,6 +111,9 @@
                       <button class="btn btn-sm btn-outline-primary" id="resendVerificationBtn">Resend Verification</button>
                     <% } %>
                     <button class="btn btn-sm btn-outline-secondary" id="changeEmailBtn">Change Email</button>
+                    <% if (hasAuthenticatorApp) { %>
+                      <button class="btn btn-sm btn-outline-danger" id="resetTwoStepBtn">Reset Two-Step Sign-In</button>
+                    <% } %>
                   </div>
                 <% } %>
                 <% if (user.account_disabled) { %>
@@ -222,6 +225,17 @@ if (resetBtn) {
     const r = await fetch(`/dashboard/users/${userId}/reset-password`, { method: 'POST' });
     const data = await r.json();
     showAlert(data.success ? 'success' : 'danger', data.message || (data.success ? 'Password reset sent.' : 'Failed.'));
+  });
+}
+
+const resetTwoStepBtn = document.getElementById('resetTwoStepBtn');
+if (resetTwoStepBtn) {
+  resetTwoStepBtn.addEventListener('click', async () => {
+    if (!confirm('Remove this person\'s authenticator app and recovery codes? First make sure it is really them asking.')) return;
+    const r = await fetch(`/dashboard/users/${userId}/reset-two-step`, { method: 'POST' });
+    const data = await r.json();
+    showAlert(data.success ? 'success' : 'danger', data.message || 'Failed.');
+    if (data.success) resetTwoStepBtn.remove();
   });
 }
 

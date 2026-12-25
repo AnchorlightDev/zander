@@ -5,11 +5,13 @@
  */
 (function () {
   var INTERVAL_MS = 6000;
+  var phone = window.matchMedia("(max-width: 767px)"); // as in style.css
 
   // Resolves once the slide can be shown.
   function load(slide) {
     var src = slide.getAttribute("data-src");
     if (!src) return Promise.resolve();
+    if (phone.matches) src = slide.getAttribute("data-src-small") || src;
 
     return new Promise(function (resolve, reject) {
       if (slide.tagName === "VIDEO") {

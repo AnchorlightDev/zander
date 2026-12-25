@@ -97,6 +97,7 @@ import("./cron/unverifiedReminderCron.js");
 import("./cron/eventAnnouncementCron.js");
 import("./cron/eventReminderCron.js");
 import("./cron/resourceReviewCron.js");
+import("./cron/voteMonthlyCron.js");
 import("./cron/eventTemplateCron.js");
 import("./cron/announcementExpiryCron.js");
 import("./cron/forumScheduledCron.js");

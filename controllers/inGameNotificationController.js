@@ -3,7 +3,7 @@
  * to show players who are online, and backs the /alerts command.
  */
 import db from "./databaseController.js";
-import { FORUM_REPLY_NOTIFICATION } from "../lib/forums/forumReplyUrl.mjs";
+import { FORUM_MENTION_NOTIFICATION, FORUM_REPLY_NOTIFICATION } from "../lib/forums/forumReplyUrl.mjs";
 
 const PAGE_SIZE = 5;
 const MAX_PENDING = 200;
@@ -36,7 +36,7 @@ function isWanted(row) {
   const settings = readSettings(row);
   if (!settings.inGame) return false;
   if (row.ticketId) return settings.tickets;
-  if (row.notificationType === FORUM_REPLY_NOTIFICATION) return settings.forums;
+  if ([FORUM_REPLY_NOTIFICATION, FORUM_MENTION_NOTIFICATION].includes(row.notificationType)) return settings.forums;
   if (row.notificationType === "event_reminder") return settings.events;
   return true;
 }

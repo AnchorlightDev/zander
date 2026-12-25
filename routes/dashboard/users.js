@@ -12,6 +12,7 @@
  *   POST /dashboard/users/:userId/reset-password       — trigger password reset (audited)
  *   POST /dashboard/users/:userId/resend-verification  — resend verification email (audited)
  *   POST /dashboard/users/:userId/change-email         — change login email (audited)
+ *   POST /dashboard/users/:userId/reset-two-step     - turn off a lost authenticator app (audited)
  *   GET  /dashboard/users/search                       — lightweight autocomplete for other screens
  */
 
@@ -22,6 +23,7 @@ import {
   internalApiHeaders,
 } from "../../api/common.js";
 import { canViewUserTickets, getStaffUserTickets } from "../../services/userTicketService.js";
+import { disableTwoFactor, getTwoFactor } from "../../controllers/twoFactorController.js";
 import { getWebAnnouncement } from "../../controllers/announcementController.js";
 import { maskEmail, hasPermissionSilent } from "../../controllers/userAccountState.js";
 import { UserGetter, getUserPermissions } from "../../controllers/userController.js";
@@ -193,6 +195,9 @@ export default function dashboardUsersRoute(app, fetch, config, db, features, la
         userTickets: await getStaffUserTickets(userId, req.session.user),
         canRevealEmail,
         canManage,
+        hasAuthenticatorApp: Boolean(
+          await getTwoFactor(userId).catch((error) => console.error("[dashboard/users] two-step lookup failed:", error))
+        ),
         globalImage,
         announcementWeb,
       })
@@ -255,6 +260,37 @@ export default function dashboardUsersRoute(app, fetch, config, db, features, la
     } catch (error) {
       console.error("[dashboard/users] reset-password error:", error);
       if (!res.sent) return res.status(500).send({ success: false, message: "Failed to trigger password reset." });
+    }
+  });
+
+  // =========================================================================
+  // POST /dashboard/users/:userId/reset-two-step: audited recovery action
+  // For someone who lost their phone and recovery codes. Staff then get their
+  // sign-in codes by email until they set up a new app.
+  // =========================================================================
+  app.post("/dashboard/users/:userId/reset-two-step", async function (req, res) {
+    if (!await hasPermission(MANAGE_PERMISSION, req, res, features)) return;
+
+    const userId = parseInt(req.params.userId, 10);
+    if (!userId) return res.send({ success: false, message: "Invalid userId." });
+
+    try {
+      if (!(await mayRecoverAccount(req, userId))) {
+        return res.status(403).send({ success: false, message: "You cannot reset two-step sign-in for an account that holds permissions you do not." });
+      }
+      if (!(await disableTwoFactor(userId))) {
+        return res.send({ success: false, message: "This account has no authenticator app." });
+      }
+      await generateLog(
+        req.session.user.userId,
+        "TWO_STEP_RESET",
+        "users",
+        `Turned off the authenticator app for user #${userId}`
+      );
+      return res.send({ success: true, message: "Authenticator app removed." });
+    } catch (error) {
+      console.error("[dashboard/users] reset-two-step error:", error);
+      if (!res.sent) return res.status(500).send({ success: false, message: "Failed to reset two-step sign-in." });
     }
   });
 

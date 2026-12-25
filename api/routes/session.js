@@ -1,4 +1,5 @@
 import { required } from "../common.js";
+import { deliverVoteRewardsAfterJoin } from "../../controllers/voteController.js";
 
 export default function sessionApiRoute(app, config, db, features, lang) {
   const baseEndpoint = "/api/session";
@@ -149,6 +150,8 @@ export default function sessionApiRoute(app, config, db, features, lang) {
           }
         );
       });
+
+      deliverVoteRewardsAfterJoin(uuid);
 
       return res.send({
         success: true,

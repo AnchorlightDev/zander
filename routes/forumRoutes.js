@@ -25,9 +25,12 @@ import {
   searchDiscussions,
   isDiscussionMuted,
   setDiscussionMuted,
+  findMentionedUsers,
+  suggestMentions,
 } from "../controllers/forumController.js";
 import { resolvePublishState } from "../lib/forumPublishing.mjs";
 import { linkifyHtml } from "../lib/htmlSanitize.js";
+import { extractMentions, linkMentions, mentionHeadUrl } from "../lib/forums/forumMentions.mjs";
 import { highlightParts, parseSearchQuery } from "../lib/forums/forumSearch.mjs";
 import { checkRateLimit } from "../lib/rateLimiter.mjs";
 import { allowUserAction } from "../lib/userRateLimit.mjs";
@@ -437,6 +440,15 @@ export default function forumRoutes(
       if (!res.sent) throw error;
     }
     return;
+  });
+
+  // Username suggestions while typing @ in the post editor.
+  app.get("/forums/mentions", async function (req, res) {
+    if (!features.forums || !isLoggedIn(req)) return res.code(403).send([]);
+    if (!allowUserAction(req, res, "forumMentionSearch")) return res;
+    const typed = String(req.query?.q || "");
+    const users = /^\.?\w{2,16}$/.test(typed) ? await suggestMentions(typed) : [];
+    return res.send(users.map(({ username, uuid }) => ({ username, head: mentionHeadUrl(uuid) })));
   });
 
   app.get("/forums/drafts", async function (req, res) {
@@ -979,6 +991,12 @@ export default function forumRoutes(
       posts.forEach((p) => {
         if (typeof p.content === "string") p.content = linkifyHtml(p.content);
       });
+      try {
+        const users = await findMentionedUsers([...new Set(posts.flatMap((p) => extractMentions(p.content)))]);
+        if (users.size) posts.forEach((p) => { p.content = linkMentions(p.content, users); });
+      } catch (mentionError) {
+        console.error("[FORUMS] Failed to link mentions", mentionError);
+      }
 
       await renderForumsView(
         app,
