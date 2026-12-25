@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Subscription Payment</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        background-color: #f4f4f4;
+        margin: 0;
+        padding: 0;
+      }
+      .container {
+        max-width: 600px;
+        margin: 40px auto;
+        background: #ffffff;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      }
+      .header {
+        background-color: #007bff;
+        color: #ffffff;
+        padding: 24px;
+        text-align: center;
+      }
+      .content {
+        padding: 24px;
+        color: #333333;
+      }
+      .order-details {
+        background: #f8f9fa;
+        border-radius: 6px;
+        padding: 16px;
+        margin: 16px 0;
+      }
+      .order-details table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .order-details td {
+        padding: 6px 0;
+        vertical-align: top;
+      }
+      .order-details td:first-child {
+        font-weight: bold;
+        width: 120px;
+        color: #555;
+      }
+      .footer {
+        padding: 16px;
+        text-align: center;
+        font-size: 12px;
+        color: #888888;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1><%= siteName %></h1>
+      </div>
+      <div class="content">
+        <p>Hi <strong><%= customerName %></strong>,</p>
+        <% if (cancelled) { %>
+        <p>We could not take payment for your <strong><%= itemName %></strong> subscription after <%= maxAttempts %> tries, so it has been cancelled. Your card will not be charged again.</p>
+        <p>The rank and perks that came with it <%= recipient ? `are being removed from ${recipient}` : "are being removed" %>.</p>
+        <% if (siteUrl) { %>
+        <p>You are welcome back any time: <a href="<%= siteUrl %>/webstore"><%= siteUrl %>/webstore</a></p>
+        <% } %>
+        <% } else { %>
+        <p>We could not take payment for your <strong><%= itemName %></strong> subscription.</p>
+
+        <div class="order-details">
+          <table>
+            <tr>
+              <td>Amount due</td>
+              <td><%= amount %></td>
+            </tr>
+            <tr>
+              <td>Attempt</td>
+              <td><%= attempt %> of <%= maxAttempts %></td>
+            </tr>
+            <% if (nextAttempt) { %>
+            <tr>
+              <td>Next attempt</td>
+              <td><%= nextAttempt %></td>
+            </tr>
+            <% } %>
+          </table>
+        </div>
+
+        <p>After <%= maxAttempts %> failed payments the subscription is cancelled and the rank is removed.</p>
+        <% if (payUrl) { %>
+        <p><a href="<%= payUrl %>">Pay now</a>, using the same card or a different one.</p>
+        <% } %>
+        <% if (siteUrl) { %>
+        <p>To change the card we use, open your subscription at <a href="<%= siteUrl %>/webstore/history"><%= siteUrl %>/webstore/history</a>.</p>
+        <% } %>
+        <% } %>
+
+        <p>If you have any questions, please contact our staff team.</p>
+      </div>
+      <div class="footer">
+        &copy; <%= new Date().getFullYear() %> <%= siteName %>. All rights reserved.
+      </div>
+    </div>
+  </body>
+</html>

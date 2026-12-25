@@ -17,7 +17,7 @@
  *   checkout.session.async_payment_succeeded — delayed payment (bank debit etc.) cleared
  *   checkout.session.async_payment_failed    — delayed payment failed
  *   invoice.payment_succeeded     — subscription renewal (re-grants rank)
- *   invoice.payment_failed        — renewal failure (marks subscription past_due)
+ *   invoice.payment_failed        — renewal failure: emails the payer, cancels after three
  *   customer.subscription.updated — period/status changes, cancel_at_period_end
  *   customer.subscription.deleted — subscription ended → enqueues revoke commands
  *   charge.refunded               — refund: reverses revenue, revokes a fully refunded one-time purchase
@@ -85,7 +85,14 @@ import {
   planSubscriptionUpdate,
   TERMINAL_SUBSCRIPTION_STATUSES,
 } from "../../lib/webstore/subscriptionStatus.mjs";
+import {
+  CANCELLED_FOR_FAILED_PAYMENTS,
+  cancelUnpaidSubscription,
+  failedPaymentEmail,
+  MAX_FAILED_PAYMENTS,
+} from "../../lib/webstore/failedPayments.mjs";
 import { sendMail } from "../../controllers/emailController.js";
+import { UserGetter } from "../../controllers/userController.js";
 
 // ---------------------------------------------------------------------------
 // Stripe signature verification
@@ -823,15 +830,37 @@ async function handleInvoicePaymentSucceeded(event, config) {
 
 // ---------------------------------------------------------------------------
 // Handler: invoice.payment_failed
-// Marks the subscription past_due.  On the first couple of failures we wait —
-// Stripe retries and will fire customer.subscription.deleted if it gives up.
-// Once the invoice has failed FAILURE_REVOKE_THRESHOLD times we stop waiting
-// and revoke the rank ourselves, so a player cannot keep a paid rank for the
-// full length of Stripe's retry schedule on a card that will never clear.
+// Emails the payer every time. Until the last allowed failure the subscription
+// is past_due and Stripe tries again; after that it is cancelled in Stripe and
+// the rank revoked, rather than waiting out Stripe's whole retry schedule on a
+// card that will never clear.
 // ---------------------------------------------------------------------------
 
-/** Failed payment attempts on one invoice before we revoke the rank. */
-const FAILURE_REVOKE_THRESHOLD = 3;
+/** Tell the payer their payment failed. A mail problem never fails the webhook. */
+async function sendPaymentFailedEmail(invoice, subscription, config, { attempt, cancelled }) {
+  try {
+    const email =
+      invoice.customer_email || (await new UserGetter().byUserId(subscription.purchaserUserId))?.email;
+    if (!email) {
+      console.warn(`[webstore] no email for the payer of ${subscription.stripeSubscriptionId} - skipping failed payment email`);
+      return;
+    }
+    const purchase = await getPurchaseById(subscription.purchaseId);
+    const siteName = config?.siteConfiguration?.siteName || "Crafting For Christ";
+    const subject = cancelled ? "Your subscription has been cancelled" : "Your subscription payment failed";
+    await sendMail(email, `[${siteName}] ${subject}`, "subscriptionPaymentFailed.ejs", {
+      siteName,
+      siteUrl: config?.siteConfiguration?.siteUrl || process.env.siteAddress || "",
+      customerName: subscription.purchaserMinecraftUsername || "there",
+      recipient: subscription.recipientMinecraftUsername,
+      itemName: purchase?.itemName || "rank",
+      amount: formatPrice(invoice.amount_due, invoice.currency),
+      ...failedPaymentEmail({ invoice, attempt, cancelled }),
+    });
+  } catch (err) {
+    console.error(`[webstore] failed payment email for ${subscription.stripeSubscriptionId} not sent:`, err.message);
+  }
+}
 
 async function handleInvoicePaymentFailed(event, config) {
   const invoice = event.data.object;
@@ -858,26 +887,32 @@ async function handleInvoicePaymentFailed(event, config) {
   }
 
   const attemptCount = Number(invoice.attempt_count) || 1;
-  const shouldRevoke =
-    attemptCount >= FAILURE_REVOKE_THRESHOLD &&
-    subscription.status !== "unpaid" &&
-    subscription.status !== "cancelled" &&
-    subscription.status !== "expired";
+  // Deliveries can be late, so the subscription may be over already, or the
+  // invoice paid since. Only the last failure is worth a check with Stripe.
+  const hasEnded = TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status);
+  const isLastFailure = attemptCount >= MAX_FAILED_PAYMENTS;
+  const ignored = hasEnded
+    ? "ended"
+    : isLastFailure && (await fetchStripeInvoice(invoice.id)).status === "paid"
+      ? "paid"
+      : null;
 
-  await updateSubscriptionStatus(invoice.subscription, shouldRevoke ? "unpaid" : "past_due");
-
-  // Revoke the rank once the invoice has failed enough times.  Subscriptions
-  // already in a revoked state are skipped so a repeated failure on the same
-  // subscription does not enqueue duplicate revoke commands.
   let revokeCommands = [];
-  if (shouldRevoke) {
+  if (!ignored && isLastFailure) {
+    // The status is saved last, so if any step fails Stripe's retry of this
+    // event runs them all again.
+    await cancelUnpaidSubscription(invoice.subscription, invoice.id);
     ({ revokeCommands } = await getCommandsByPriceId(subscription.stripePriceId));
-    if (revokeCommands.length > 0) {
+    // 'unpaid' means the rank was already revoked.
+    if (revokeCommands.length > 0 && subscription.status !== "unpaid") {
       await revokeSubscription(subscription, revokeCommands, {
         discordClient,
         guildId: config?.discord?.guildId,
       });
     }
+    await updateSubscriptionStatus(invoice.subscription, "cancelled", new Date());
+  } else if (!ignored && subscription.status !== "unpaid") {
+    await updateSubscriptionStatus(invoice.subscription, "past_due");
   }
 
   await recordWebhookEvent({
@@ -887,22 +922,24 @@ async function handleInvoicePaymentFailed(event, config) {
     payload: {
       subscriptionId: invoice.subscription,
       attempt_count: attemptCount,
-      revoked: shouldRevoke,
-      revokeCommands: revokeCommands.length,
+      ...(ignored ? { ignored } : { cancelled: isLastFailure, revokeCommands: revokeCommands.length }),
     },
   });
+  if (ignored) return;
+
+  await sendPaymentFailedEmail(invoice, subscription, config, { attempt: attemptCount, cancelled: isLastFailure });
 
   const failedFields = [
     ["Player", subscription.recipientMinecraftUsername, true],
     ["Price ID", subscription.stripePriceId, true],
-    ["Attempt", String(attemptCount), true],
+    ["Attempt", `${attemptCount} of ${MAX_FAILED_PAYMENTS}`, true],
   ];
 
-  if (shouldRevoke) {
+  if (isLastFailure) {
     failedFields.push(["Revoke commands", String(revokeCommands.length), true]);
     await notifyWebstore(
       config,
-      `❌ Subscription Revoked — ${attemptCount} Failed Payments`,
+      `❌ Subscription Cancelled: ${attemptCount} Failed Payments`,
       failedFields,
       Colors.Red
     );
@@ -1015,6 +1052,9 @@ async function handleSubscriptionDeleted(event, config) {
   if (revokeCommands.length > 0) {
     await revokeSubscription(subscription, revokeCommands, { discordClient, guildId: config?.discord?.guildId });
   }
+
+  // Staff were told when the last payment failed.
+  if (stripeSub.cancellation_details?.comment === CANCELLED_FOR_FAILED_PAYMENTS) return;
 
   const cancelledFields = [
     ["Player", subscription.recipientMinecraftUsername, true],
