@@ -71,7 +71,7 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
     const body = req.body;
     const name = String(body.name || "").trim();
     if (!name) {
-      setBannerCookie(res, "danger", "Profile name is required.");
+      setBannerCookie("danger", "Profile name is required.", res);
       return res.redirect("/dashboard/hero");
     }
 
@@ -84,10 +84,10 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
 
     try {
       await createProfile({ name, slug, isDefault, startMonth, startDay, endMonth, endDay });
-      setBannerCookie(res, "success", `Profile "${name}" created.`);
+      setBannerCookie("success", `Profile "${name}" created.`, res);
     } catch (err) {
       console.error("[hero] Create profile error:", err);
-      setBannerCookie(res, "danger", "Failed to create profile.");
+      setBannerCookie("danger", "Failed to create profile.", res);
     }
     return res.redirect("/dashboard/hero");
   });
@@ -100,7 +100,7 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
     const body = req.body;
     const name = String(body.name || "").trim();
     if (!name) {
-      setBannerCookie(res, "danger", "Profile name is required.");
+      setBannerCookie("danger", "Profile name is required.", res);
       return res.redirect("/dashboard/hero");
     }
 
@@ -113,10 +113,10 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
 
     try {
       await updateProfile(profileId, { name, slug, isDefault, startMonth, startDay, endMonth, endDay });
-      setBannerCookie(res, "success", `Profile "${name}" updated.`);
+      setBannerCookie("success", `Profile "${name}" updated.`, res);
     } catch (err) {
       console.error("[hero] Update profile error:", err);
-      setBannerCookie(res, "danger", "Failed to update profile.");
+      setBannerCookie("danger", "Failed to update profile.", res);
     }
     return res.redirect("/dashboard/hero");
   });
@@ -127,10 +127,10 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
 
     try {
       await deleteProfile(Number(req.params.id));
-      setBannerCookie(res, "success", "Profile deleted.");
+      setBannerCookie("success", "Profile deleted.", res);
     } catch (err) {
       console.error("[hero] Delete profile error:", err);
-      setBannerCookie(res, "danger", "Failed to delete profile.");
+      setBannerCookie("danger", "Failed to delete profile.", res);
     }
     return res.redirect("/dashboard/hero");
   });
@@ -142,12 +142,12 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
     const profileId = Number(req.params.id);
     const profile = await getProfile(profileId);
     if (!profile) {
-      setBannerCookie(res, "danger", "Profile not found.");
+      setBannerCookie("danger", "Profile not found.", res);
       return res.redirect("/dashboard/hero");
     }
 
     if (!isCloudinaryConfigured()) {
-      setBannerCookie(res, "danger", "Image uploads are not configured (Cloudinary).");
+      setBannerCookie("danger", "Image uploads are not configured (Cloudinary).", res);
       return res.redirect("/dashboard/hero");
     }
 
@@ -155,11 +155,11 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
     try {
       data = await req.file();
     } catch {
-      setBannerCookie(res, "danger", "No file provided.");
+      setBannerCookie("danger", "No file provided.", res);
       return res.redirect("/dashboard/hero");
     }
     if (!data || !data.file) {
-      setBannerCookie(res, "danger", "No file provided.");
+      setBannerCookie("danger", "No file provided.", res);
       return res.redirect("/dashboard/hero");
     }
 
@@ -168,7 +168,7 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
 
     if (!isImage && !isVideo) {
       data.file.resume();
-      setBannerCookie(res, "danger", "Invalid file type. Allowed: PNG, JPG, GIF, WebP, MP4, WebM.");
+      setBannerCookie("danger", "Invalid file type. Allowed: PNG, JPG, GIF, WebP, MP4, WebM.", res);
       return res.redirect("/dashboard/hero");
     }
 
@@ -178,7 +178,7 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
       for await (const chunk of data.file) {
         totalSize += chunk.length;
         if (totalSize > MAX_FILE_SIZE) {
-          setBannerCookie(res, "danger", "File too large. Maximum 8 MB.");
+          setBannerCookie("danger", "File too large. Maximum 8 MB.", res);
           return res.redirect("/dashboard/hero");
         }
         chunks.push(chunk);
@@ -186,7 +186,7 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
       const buffer = Buffer.concat(chunks);
 
       if (isImage && !looksLikeAllowedImage(buffer)) {
-        setBannerCookie(res, "danger", "File does not look like a valid image.");
+        setBannerCookie("danger", "File does not look like a valid image.", res);
         return res.redirect("/dashboard/hero");
       }
 
@@ -202,10 +202,10 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
         originalName: data.filename || null,
       });
 
-      setBannerCookie(res, "success", `${isVideo ? "Video" : "Image"} uploaded.`);
+      setBannerCookie("success", `${isVideo ? "Video" : "Image"} uploaded.`, res);
     } catch (err) {
       console.error("[hero] Upload error:", err);
-      setBannerCookie(res, "danger", "Upload failed. Please try again.");
+      setBannerCookie("danger", "Upload failed. Please try again.", res);
     }
     return res.redirect("/dashboard/hero");
   });
@@ -219,16 +219,16 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
     const mediaType = req.body.mediaType === "VIDEO" ? "VIDEO" : "IMAGE";
 
     if (!url) {
-      setBannerCookie(res, "danger", "URL is required.");
+      setBannerCookie("danger", "URL is required.", res);
       return res.redirect("/dashboard/hero");
     }
 
     try {
       await addMedia(profileId, { mediaType, url, originalName: url.split("/").pop() });
-      setBannerCookie(res, "success", "Media added.");
+      setBannerCookie("success", "Media added.", res);
     } catch (err) {
       console.error("[hero] Add URL error:", err);
-      setBannerCookie(res, "danger", "Failed to add media.");
+      setBannerCookie("danger", "Failed to add media.", res);
     }
     return res.redirect("/dashboard/hero");
   });
@@ -239,10 +239,10 @@ export default function dashboardHeroRoute(app, config, db, features, lang) {
 
     try {
       await deleteMedia(Number(req.params.id));
-      setBannerCookie(res, "success", "Media removed.");
+      setBannerCookie("success", "Media removed.", res);
     } catch (err) {
       console.error("[hero] Delete media error:", err);
-      setBannerCookie(res, "danger", "Failed to remove media.");
+      setBannerCookie("danger", "Failed to remove media.", res);
     }
     return res.redirect("/dashboard/hero");
   });
