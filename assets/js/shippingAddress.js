@@ -1,14 +1,35 @@
 /** Address suggestions on the shipping form. Picking one is optional. */
 
 /**
+ * The house number the buyer typed, with any unit in front of it, such as
+ * "Unit 3, 14" from "Unit 3, 14 Smith St". Empty when they typed none.
+ */
+function typedHouseNumber(typed, place) {
+  var words = (typed || "").trim().split(/\s+/);
+  var kept = [];
+  // The last word is never a number on its own: something must follow it.
+  for (var i = 0; i < words.length - 1; i++) {
+    var word = words[i].replace(/,$/, "");
+    var isUnitWord = /^(unit|apt|apartment|flat|lot|shop|suite|level|u|no\.?|#)$/i.test(word);
+    var isNumber = /\d/.test(word) && !/^\d+(st|nd|rd|th)$/i.test(word);
+    if (!isUnitWord && !isNumber) break;
+    kept.push(words[i]);
+  }
+  while (kept.length && !/\d/.test(kept[kept.length - 1])) kept.pop();
+  var number = kept.join(" ").replace(/,$/, "");
+  // A search by postcode, or a street whose name starts with what was typed.
+  var street = (place.street || place.name || "").toLowerCase() + " ";
+  if (number === place.postcode || (number && street.indexOf(number.toLowerCase() + " ") === 0)) return "";
+  return number;
+}
+
+/**
  * The street line for a suggestion. Suggestions often have no house number,
- * or the number of a shop on the same street, so a number or unit the buyer
- * typed is always kept.
+ * or the number of a shop on the same street, so what the buyer typed wins.
  */
 function addressStreet(typed, place) {
   var street = place.street || place.name || "";
-  var match = /^\s*((?:(?:unit|apt|flat|lot|shop|u)\s*)?\d+[a-z]?(?:\s*[\/-]\s*\d+[a-z]?)?)[\s,]+\S/i.exec(typed || "");
-  var number = match ? match[1] : place.housenumber || "";
+  var number = typedHouseNumber(typed, place) || place.housenumber || "";
   return [number, street].filter(Boolean).join(" ");
 }
 
@@ -28,7 +49,13 @@ function addressTown(place) {
     region: document.getElementById("shipRegion"),
     zip: document.getElementById("shipZip"),
     country: document.getElementById("shipCountry"),
+    countryCode: document.getElementById("shipCountryCode"),
   };
+
+  // The code only belongs to a country that came from a suggestion.
+  if (fields.country && fields.countryCode) {
+    fields.country.addEventListener("input", function () { fields.countryCode.value = ""; });
+  }
 
   var debounce = null;
   var controller = null;
@@ -64,9 +91,13 @@ function addressTown(place) {
       var features = (data && data.features) || [];
       if (!features.length) { hide(); return; }
 
+      var shown = {};
       features.forEach(function (f) {
         var p = f.properties || {};
         var label = formatLabel(p, q);
+        // Several places on one street read the same once the typed number is used.
+        if (shown[label]) return;
+        shown[label] = true;
         var btn = document.createElement("button");
         btn.type = "button";
         btn.className = "list-group-item list-group-item-action py-2 small";
@@ -105,6 +136,8 @@ function addressTown(place) {
     Object.keys(known).forEach(function (key) {
       if (fields[key] && known[key]) fields[key].value = known[key];
     });
+    // Sent with the name, in case the server knows this country by another name.
+    if (fields.countryCode && known.country) fields.countryCode.value = (p.countrycode || "").toUpperCase();
 
     hide();
     input.focus();

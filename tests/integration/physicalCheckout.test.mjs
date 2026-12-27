@@ -90,6 +90,17 @@ describe("physical item checkout", () => {
     expect(pending.mock.calls[0][0].shippingAddress.country).toBe("AU");
   });
 
+  it("uses a suggestion's country code when it does not know the country's name", async () => {
+    const res = await checkout({ ...typed, shipCountry: "Myanmar", shipCountryCode: "MM" });
+    expect(res.headers.location).toBe("https://pay.example/cs_1");
+    expect(quote.mock.calls[0][1].country).toBe("MM");
+
+    quote.mockClear();
+    const unknown = await checkout({ ...typed, shipCountry: "Atlantis", shipCountryCode: "" });
+    expect(unknown.body).toContain("We don&#39;t recognise the country");
+    expect(quote).not.toHaveBeenCalled();
+  });
+
   it("asks for the address when it was not sent yet", async () => {
     expect((await checkout({ itemSlug: "keychain" })).headers.location).toBe("/webstore/ship?item=keychain");
   });
@@ -113,11 +124,19 @@ describe("physical item checkout", () => {
 it("reads countries by code or name", () => {
   expect(["au", "Australia", " new zealand ", "UK", "USA", "Atlantis", "ZZ", ""].map(countryCode))
     .toEqual(["AU", "AU", "NZ", "GB", "US", null, null, null]);
+  // Address suggestions spell some names differently from this server's own list.
+  expect(["Bosnia and Herzegovina", "Trinidad & Tobago", "Cote d'Ivoire", "The Bahamas", "U.S.A."].map(countryCode))
+    .toEqual(["BA", "TT", "CI", "BS", "US"]);
 });
 
-it("does not blame the address when the shipping partner is down", () => {
+it("does not blame the address when the fault is not the address", () => {
   expect(shippingQuoteError({ status: 503 })).toContain("try again in a minute");
   expect(shippingQuoteError(new Error("network"))).toContain("try again in a minute");
+  // A rejected API token or a missing product is ours to fix, not the buyer's.
+  for (const status of [401, 403, 404, 429]) {
+    expect(shippingQuoteError({ status, body: { errors: { reason: "zip" } } })).not.toContain("accept");
+  }
+  expect(shippingQuoteError({ status: 422, body: { errors: { reason: "address_to.zip" } } })).toContain("accept your postcode");
 });
 
 it("keeps the typed house number when a suggestion has none", () => {
@@ -130,6 +149,16 @@ it("keeps the typed house number when a suggestion has none", () => {
   expect(street("57 example st", { street: "Example Street", housenumber: "75" })).toBe("57 Example Street");
   expect(street("example st", { street: "Example Street", housenumber: "14" })).toBe("14 Example Street");
   expect(street("example st", { street: "Example Street" })).toBe("Example Street");
+  // The street number must survive a unit typed in front of it.
+  expect(street("Unit 3, 14 example st", { street: "Example Street" })).toBe("Unit 3, 14 Example Street");
+  expect(street("U3 14 example st", { street: "Example Street", housenumber: "9" })).toBe("U3 14 Example Street");
+  expect(street("14, example st", { street: "Example Street" })).toBe("14 Example Street");
+  // Not house numbers: a street named with a number, and a search by postcode.
+  expect(street("2nd avenue", { street: "2nd Avenue" })).toBe("2nd Avenue");
+  expect(street("a1 motorway north", { street: "A1 Motorway" })).toBe("A1 Motorway");
+  expect(street("1 10th avenue", { street: "10th Avenue" })).toBe("1 10th Avenue");
+  expect(street("4305 ipswich", { street: "Example Street", postcode: "4305" })).toBe("Example Street");
+  expect(street("unit street", { street: "Unit Street" })).toBe("Unit Street");
   expect(page.addressTown({ countrycode: "AU", city: "Brisbane", district: "Ipswich" })).toBe("Ipswich");
   expect(page.addressTown({ countrycode: "US", city: "Southport", district: "Downtown" })).toBe("Southport");
 });

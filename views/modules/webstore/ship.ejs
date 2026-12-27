@@ -45,6 +45,7 @@
 
         <form method="post" action="/webstore/checkout" novalidate>
           <input type="hidden" name="itemSlug" value="<%= item.slug %>">
+          <input type="hidden" id="shipCountryCode" name="shipCountryCode" value="<%= prefill.countryCode || '' %>">
 
           <div class="mb-3">
             <label for="shipName" class="form-label">Full name</label>
