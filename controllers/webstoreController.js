@@ -1784,17 +1784,18 @@ export async function resetExecutorTask(executorTaskId) {
 }
 
 /**
- * Return purchases that have at least one command run, so the cron can
- * determine whether to mark them fulfilled or failed.
+ * Return paid purchases that have at least one command run, so the cron can
+ * mark them fulfilled or failed once every command has finished.
  */
-export async function getPurchasesWithPendingCommandRuns() {
-  // 'deferred' is included so a purchase whose only outstanding run is a
-  // deferred discord_role still gets rolled up to 'fulfilled' (the rollup
-  // no-ops once the purchase status has settled).
+export async function getPaidPurchasesWithCommandRuns() {
+  // Chosen by the purchase's own status, not by its runs' statuses. Picking
+  // only purchases with a run still waiting missed every purchase whose
+  // commands had all finished, so those showed "Processing" for good.
   return query(
-    `SELECT DISTINCT purchaseId
-     FROM webstoreCommandRuns
-     WHERE status IN ('queued', 'processing', 'deferred')`,
+    `SELECT DISTINCT cr.purchaseId
+     FROM webstoreCommandRuns cr
+     JOIN webstorePurchases p ON p.purchaseId = cr.purchaseId
+     WHERE p.status = 'paid'`,
     []
   );
 }

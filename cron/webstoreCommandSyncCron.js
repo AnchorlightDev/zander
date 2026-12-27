@@ -21,7 +21,7 @@ import cron from "node-cron";
 import db from "../controllers/databaseController.js";
 import {
   getCommandRunsNeedingSync,
-  getPurchasesWithPendingCommandRuns,
+  getPaidPurchasesWithCommandRuns,
   incrementCommandRunAttempts,
   resetExecutorTask,
   updateCommandRunStatus,
@@ -95,16 +95,16 @@ async function syncCommandRuns() {
 async function syncPurchaseStatuses() {
   let purchases;
   try {
-    purchases = await getPurchasesWithPendingCommandRuns();
+    purchases = await getPaidPurchasesWithCommandRuns();
   } catch (err) {
-    console.error("[webstore-cron] getPurchasesWithPendingCommandRuns failed:", err.message);
+    console.error("[webstore-cron] getPaidPurchasesWithCommandRuns failed:", err.message);
     return;
   }
 
   for (const { purchaseId } of purchases) {
     try {
-      // Skip purchases that have already settled (avoids re-writing 'fulfilled'
-      // every tick for old purchases that still carry a 'deferred' run).
+      // Skip a purchase that settled after the list above was read, such as
+      // one refunded a moment ago.
       const [pRow] = await new Promise((resolve, reject) => {
         db.query(
           "SELECT status FROM webstorePurchases WHERE purchaseId = ? LIMIT 1",
