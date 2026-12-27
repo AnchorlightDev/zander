@@ -1,4 +1,4 @@
-/** Compass and Claude sign-in: staff whose session skipped the second step must sign in again. */
+/** Compass and Claude sign-in: a session that skipped the second step must sign in again. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Fastify from "fastify";
 
@@ -15,7 +15,8 @@ vi.mock("../../controllers/oidcController.js", () => ({
 vi.mock("../../lib/oidc/accounts.mjs", () => ({ resolveStaffStatus: async () => ({ ok: true, user: { userId: 1 } }) }));
 vi.mock("../../lib/oidc/denial.mjs", () => ({ explainDenial: vi.fn() }));
 vi.mock("../../lib/mcp/oidcConfig.mjs", () => ({ applyGrantScopes: vi.fn() }));
-vi.mock("../../controllers/userController.js", () => ({ getUserPermissions: async () => ["zander.web.dashboard"] }));
+// The login page would call this account a player; Compass decides who is staff by its own ranks.
+vi.mock("../../controllers/userController.js", () => ({ getUserPermissions: async () => ["some.perk"] }));
 
 const { registerOidcInteractions } = await import("../../routes/oidcRoutes.js");
 
@@ -31,7 +32,7 @@ async function visit(user) {
 beforeEach(() => { finished.mockClear(); });
 
 describe("OIDC sign-in and the second step", () => {
-  it("ends a password-only staff session and sends them to sign in", async () => {
+  it("ends a password-only session and sends them to sign in, whatever the login page thinks of the rank", async () => {
     const res = await visit({ userId: 1, withoutSecondStep: true });
     expect(res.headers.location).toBe("/login?returnTo=%2Foidc%2Finteraction%2Fabc");
     expect(state.destroy).toHaveBeenCalled();

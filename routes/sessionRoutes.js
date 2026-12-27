@@ -36,7 +36,7 @@ import {
   verifyLoginCode,
 } from "../controllers/twoFactorController.js";
 import { checkRateLimit, hitBucket } from "../lib/rateLimiter.mjs";
-import { staffMayNeedSecondStep, staffNeedSecondStep } from "../lib/twoFactor.mjs";
+import { secondStepOn, staffMayNeedSecondStep, staffNeedSecondStep } from "../lib/twoFactor.mjs";
 import { hasStaffFlag } from "../lib/permissions/staffFlag.mjs";
 import { isSafeLocalPath } from "../lib/safeLocalPath.mjs";
 import crypto from "crypto";
@@ -202,8 +202,12 @@ export default function sessionSiteRoute(
   }
 
   /** Which second step this account needs after its password: "app", "email" or null. */
-  async function secondStepFor(user) {
+  async function secondStepFor(user, req) {
     if (await getTwoFactor(user.userId)) return "app";
+    // Connecting Compass or Claude is staff access, and those decide who is
+    // staff by their own list of ranks, so it always takes a second step.
+    const forStaffApp = String(req.session.returnTo || "").startsWith("/oidc/interaction/");
+    if (forStaffApp && secondStepOn(features)) return "email";
     return staffMayNeedSecondStep(await getUserPermissions(user), features) ? "email" : null;
   }
 
@@ -408,7 +412,7 @@ export default function sessionSiteRoute(
       }
 
       const rememberMe = Boolean(req.body.rememberMe);
-      const method = await secondStepFor(user);
+      const method = await secondStepFor(user, req);
       if (!method) return await finishPasswordLogin(req, res, user, { rememberMe, withoutSecondStep: true });
 
       if (method === "email") {

@@ -113,6 +113,17 @@ describe("two-step sign-in", () => {
     expect(state.mail).toHaveLength(1);
   });
 
+  it("asks for a code when signing in to connect Compass or Claude, whatever the rank", async () => {
+    state.permissions = ["some.perk"];
+    const browser = await openBrowser();
+    await browser.get("/login?returnTo=%2Foidc%2Finteraction%2Fabc");
+    expect((await browser.logIn()).headers.location).toBe("/login/verify");
+    expect(await browser.user()).toBeNull();
+
+    expect((await browser.enterCode("123456")).headers.location).toBe("/oidc/interaction/abc");
+    expect((await browser.user()).withoutSecondStep).toBeUndefined();
+  });
+
   it("emails staff a code and does not sign them in before it is entered", async () => {
     const browser = await openBrowser();
     expect((await browser.logIn()).headers.location).toBe("/login/verify");
