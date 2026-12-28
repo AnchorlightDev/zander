@@ -72,6 +72,15 @@ export default function supportRoutes(
     return canAccessTicketCategory(req.session.user.permissions, category);
   };
 
+  // Who may add people or groups to a ticket. Adding grants access to the whole
+  // conversation and its Discord channel, so the opener and other participants
+  // never can. Appeals need the participants node even for staff.
+  const canAddParticipants = (req, ticket, isStaff) => {
+    const permissions = req.session?.user?.permissions || [];
+    if (userHasPermissionNode(permissions, "zander.web.tickets.manageparticipants")) return true;
+    return isStaff && !/Appeal #/i.test(ticket?.title || "");
+  };
+
   // Every route here checks the module switch: turning Support tickets off in
   // /dashboard/modules must stop ticket creation, replies and appeals too.
   const supportEnabled = (req, res) =>
@@ -344,7 +353,9 @@ export default function supportRoutes(
         participants.groups.some((group) => group.rankSlug === slug)
       );
       const isAppeal = /Appeal #/i.test(ticket.title || "");
-      const canManageParticipants = userHasPermissionNode(permissions, "zander.web.tickets.manageparticipants") || !isAppeal;
+      const canManageParticipants = canAddParticipants(req, ticket, isStaff);
+      // Mirrors the remove-user route: members may only remove themselves.
+      const canLeaveTicket = isParticipantUser && !isOwner && !isAppeal && !canManageParticipants;
       // Mirrors the remove-group route: members may not remove groups.
       const canRemoveGroups = isStaff || userHasPermissionNode(permissions, "zander.web.tickets.manageparticipants");
       const canManageTicket = isOwner || isStaff || isParticipantUser || isParticipantRank;
@@ -373,6 +384,7 @@ export default function supportRoutes(
         isMinecraftLinked,
         canManageTicket,
         canManageParticipants,
+        canLeaveTicket,
         canRemoveGroups,
         isAppeal,
         canEscalate,
@@ -867,30 +879,14 @@ export default function supportRoutes(
         setBannerCookie("warning", "That ticket could not be found.", res);
         return res.redirect("/support");
       }
-      const participants = await getTicketParticipants(req.params.id);
-      const userRankSlugs = req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
-      const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
       const isStaff = await isTicketStaff(req, ticket);
-      const isParticipantUser = participants.users.some(
-        (participant) => participant.userId === req.session.user.userId
-      );
-      const isParticipantRank = userRankSlugs.some((slug) =>
-        participants.groups.some((group) => group.rankSlug === slug)
-      );
-      const isAppealAddUser = /Appeal #/i.test(ticket.title || "");
-      const hasMgParticipantsPermAddUser = userHasPermissionNode(req.session.user.permissions || [], "zander.web.tickets.manageparticipants");
-
-      if (isAppealAddUser && !hasMgParticipantsPermAddUser) {
-        return res.redirect("/support");
-      }
-      if (!hasMgParticipantsPermAddUser && !isOwner && !isStaff && !isParticipantUser && !isParticipantRank) {
+      if (!canAddParticipants(req, ticket, isStaff)) {
+        setBannerCookie("danger", "Only staff can add people to a ticket.", res);
         return res.redirect("/support");
       }
 
       const userIdentifier = (req.body?.userIdentifier || "").trim();
-      // Adding by bare numeric id is a staff tool; members add by name.
-      const mayAddById = isStaff || hasMgParticipantsPermAddUser;
-      const userIdFromForm = mayAddById ? parseInt(req.body?.userId, 10) : NaN;
+      const userIdFromForm = parseInt(req.body?.userId, 10);
 
       if (!userIdentifier && !userIdFromForm) {
         setBannerCookie("warning", "Provide a username or user ID to add.", res);
@@ -965,23 +961,9 @@ export default function supportRoutes(
         setBannerCookie("warning", "That ticket could not be found.", res);
         return res.redirect("/support");
       }
-      const participants = await getTicketParticipants(req.params.id);
-      const userRankSlugs = req.session.user.ranks?.map((rank) => rank.rankSlug) || [];
-      const isOwner = Number(ticket.userId) === Number(req.session.user.userId);
       const isStaff = await isTicketStaff(req, ticket);
-      const isParticipantUser = participants.users.some(
-        (participant) => participant.userId === req.session.user.userId
-      );
-      const isParticipantRank = userRankSlugs.some((slug) =>
-        participants.groups.some((group) => group.rankSlug === slug)
-      );
-      const isAppealAddGroup = /Appeal #/i.test(ticket.title || "");
-      const hasMgParticipantsPermAddGroup = userHasPermissionNode(req.session.user.permissions || [], "zander.web.tickets.manageparticipants");
-
-      if (isAppealAddGroup && !hasMgParticipantsPermAddGroup) {
-        return res.redirect("/support");
-      }
-      if (!hasMgParticipantsPermAddGroup && !isOwner && !isStaff && !isParticipantUser && !isParticipantRank) {
+      if (!canAddParticipants(req, ticket, isStaff)) {
+        setBannerCookie("danger", "Only staff can add groups to a ticket.", res);
         return res.redirect("/support");
       }
 
