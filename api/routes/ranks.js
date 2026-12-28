@@ -543,13 +543,17 @@ export default function rankApiRoute(app, config, db, features, lang) {
           ? "1"
           : "0";
 
-      await updateGroupNode(rankSlug, "displayname", displayName || null);
-      await updateGroupNode(rankSlug, "weight", sanitizedPriority);
-      await updateGroupNode(rankSlug, "meta.discordid", sanitizedDiscord);
-      await updateGroupNode(rankSlug, "meta.staff", staffFlag);
-      await updateGroupNode(rankSlug, "meta.donator", donatorFlag);
-      await updateGroupNode(rankSlug, "meta.rankbadgecolour", sanitizedBadge);
-      await updateGroupNode(rankSlug, "meta.ranktextcolour", sanitizedText);
+      // Only settings the request carried are written. updateGroupNode clears
+      // a node before setting it, so a partial body used to wipe the weight,
+      // Discord role, flags and colours it did not mention.
+      const sent = req.body || {};
+      if ("displayName" in sent) await updateGroupNode(rankSlug, "displayname", displayName || null);
+      if ("priority" in sent) await updateGroupNode(rankSlug, "weight", sanitizedPriority);
+      if ("discordRoleId" in sent) await updateGroupNode(rankSlug, "meta.discordid", sanitizedDiscord);
+      if ("isStaff" in sent) await updateGroupNode(rankSlug, "meta.staff", staffFlag);
+      if ("isDonator" in sent) await updateGroupNode(rankSlug, "meta.donator", donatorFlag);
+      if ("rankBadgeColour" in sent) await updateGroupNode(rankSlug, "meta.rankbadgecolour", sanitizedBadge);
+      if ("rankTextColour" in sent) await updateGroupNode(rankSlug, "meta.ranktextcolour", sanitizedText);
       await syncAllRanks();
 
       const [updatedRank] = await queryLuckPermsDb(
@@ -664,6 +668,10 @@ export default function rankApiRoute(app, config, db, features, lang) {
       expirySeconds = Math.floor(parsed.getTime() / 1000);
     }
 
+    // Worked out before any write: a title that is not text used to throw
+    // after the rank was already saved, leaving it half applied.
+    const safeTitle = typeof title === "string" ? title.trim().slice(0, 64) : "";
+
     try {
       const player = await resolvePlayer(username);
 
@@ -719,12 +727,12 @@ export default function rankApiRoute(app, config, db, features, lang) {
         [player.uuid, rankSlug]
       );
 
-      if (title) {
+      if (safeTitle) {
         await queryLuckPermsDb(
           `INSERT INTO ${LUCKPERMS_USER_PERMISSIONS_TABLE}
             (uuid, permission, value, server, world, expiry, contexts)
           VALUES (?, ?, 1, 'global', 'global', 0, '{}')`,
-          [player.uuid, `meta.group.${rankSlug}.title.${title.substring(0, 64)}`]
+          [player.uuid, `meta.group.${rankSlug}.title.${safeTitle}`]
         );
       }
 

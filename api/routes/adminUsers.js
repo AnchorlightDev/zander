@@ -65,11 +65,12 @@ export default function adminUsersRoute(app, config, db, features, lang) {
   // =========================================================================
   app.get("/admin/users", async function (req, res) {
     try {
-      const { page, limit, search, platform, accountState, emailStatus, discordStatus, disabledStatus } = req.query || {};
+      const { page, limit, search, searchEmail, platform, accountState, emailStatus, discordStatus, disabledStatus } = req.query || {};
       const result = await getUsersList({
         page,
         limit,
         search,
+        searchEmail: searchEmail === "1",
         platform,
         accountState,
         emailStatus,

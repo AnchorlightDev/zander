@@ -358,7 +358,7 @@
                           </div>
                         </div>
                       </div>
-                      <script type="application/json" data-tpoll-json><%- JSON.stringify({slots:timePoll.slots,slotMinutes:timePoll.slotMinutes,allowMaybe:timePoll.allowMaybe,showRespondents:timePoll.showRespondents,isOpen:timePoll.isOpen,canRespond:!!(currentUser&&timePoll.viewerCanRespond),viewer:timePoll.viewer,best:timePoll.best,respondentsBySlot:timePoll.respondentsBySlot,totalRespondents:timePoll.totalRespondents,organizerTimeZone:timePoll.organizerTimeZone}).split('<').join('<') %></script>
+                      <script type="application/json" data-tpoll-json><%- JSON.stringify({slots:timePoll.slots,slotMinutes:timePoll.slotMinutes,allowMaybe:timePoll.allowMaybe,showRespondents:timePoll.showRespondents,isOpen:timePoll.isOpen,canRespond:!!(currentUser&&timePoll.viewerCanRespond),viewer:timePoll.viewer,best:timePoll.best,respondentsBySlot:timePoll.respondentsBySlot,totalRespondents:timePoll.totalRespondents,organizerTimeZone:timePoll.organizerTimeZone}).replace(/</g, '\\u003c') %></script>
                     </div>
                   <% } %>
                   <% if (post.isOriginal && typeof poll !== 'undefined' && poll) { %>
@@ -1293,7 +1293,21 @@
     const people = (TP.respondentsBySlot && TP.respondentsBySlot[slotId]) || [];
     const when = parts(slots.find((s) => s.slotId === slotId).startUtc, zone());
     if (!people.length) { slotDetail.textContent = 'No one is free at ' + when.wd + ' ' + when.time + '.'; return; }
-    slotDetail.innerHTML = '<div class="mb-1">' + when.wd + ' ' + when.time + ':</div><div class="forums-tpoll-voters">' + people.map((pp) => '<a href="/profile/' + pp.username + '" title="' + pp.username + (pp.status === 1 ? ' (maybe)' : '') + '">' + (pp.avatarUrl ? '<img src="' + pp.avatarUrl + '" alt="' + pp.username + '" style="opacity:' + (pp.status === 1 ? '0.5' : '1') + '">' : pp.username) + '</a>').join('') + '</div>';
+    // Built with DOM nodes, not an HTML string, so a name is only ever text.
+    const heading = document.createElement('div'); heading.className = 'mb-1'; heading.textContent = when.wd + ' ' + when.time + ':';
+    const voters = document.createElement('div'); voters.className = 'forums-tpoll-voters';
+    people.forEach((pp) => {
+      const link = document.createElement('a');
+      link.href = '/profile/' + encodeURIComponent(pp.username);
+      link.title = pp.username + (pp.status === 1 ? ' (maybe)' : '');
+      if (pp.avatarUrl) {
+        const img = document.createElement('img');
+        img.src = pp.avatarUrl; img.alt = pp.username; img.style.opacity = pp.status === 1 ? '0.5' : '1';
+        link.appendChild(img);
+      } else { link.textContent = pp.username; }
+      voters.appendChild(link);
+    });
+    slotDetail.replaceChildren(heading, voters);
   }
   function renderBest() {
     const bz = ["Australia/Sydney", "Europe/London", "America/New_York", "America/Los_Angeles"]; let h = '';

@@ -256,7 +256,12 @@ export default function dashboardSchedulerSiteRoute(app, client, fetch, config, 
     }
     if (Number.isInteger(id)) {
       try { await setJobEnabled(id, enabled); await generateLog(req.session?.user?.userId ?? null, "SUCCESS", "SCHEDULER", `${enabled ? "Enabled" : "Disabled"} job ${id}`).catch(() => {}); }
-      catch (e) { console.error("[dashboard/scheduler] toggle failed:", e?.message || e); }
+      catch (e) {
+        console.error("[dashboard/scheduler] toggle failed:", e?.message || e);
+        // Say why the job did not change, rather than reloading with no message.
+        res.setCookie?.("alertType", "danger", { path: "/" });
+        res.setCookie?.("alertContent", /upcoming run time/.test(e?.message || "") ? e.message : "The job could not be changed. Please try again.", { path: "/" });
+      }
     }
     return res.redirect("/dashboard/scheduler");
   });

@@ -7,6 +7,7 @@ import { prisma } from "../controllers/databaseController.js";
 import { client } from "../controllers/discordController.js";
 import { EmbedBuilder } from "discord.js";
 import { cancelDuplicatesOfSent, logEventAudit } from "./eventService.js";
+import { applyRankLock } from "./eventDiscordService.js";
 
 /**
  * Wording used when an announcement has no content template, chosen by when
@@ -90,9 +91,10 @@ function buildAnnouncementEmbed(event, announcement) {
  * Send a single announcement for an event.
  */
 export async function sendAnnouncement(announcementId) {
+  // rankAccess is needed to tell a rank-locked event from a public one.
   const announcement = await prisma.event_announcements.findUnique({
     where: { id: announcementId },
-    include: { event: true },
+    include: { event: { include: { rankAccess: true } } },
   });
 
   if (!announcement) throw new Error(`Announcement #${announcementId} not found`);
@@ -136,12 +138,25 @@ async function sendDiscordAnnouncement(announcement, event) {
   }
 
   try {
+    // The same rule as the message posted on publish: a channel has no single
+    // reader to check ranks against, so a hidden event is not announced and a
+    // rank-locked one is announced without its description, location or
+    // server address.
+    const gated = await applyRankLock(event);
+    if (!gated) {
+      await prisma.event_announcements.update({
+        where: { id: announcement.id },
+        data: { status: "cancelled", lastError: "Event is not publicly visible" },
+      });
+      return;
+    }
+
     const channel = await client.channels.fetch(channelId);
     if (!channel?.isTextBased?.()) {
       throw new Error(`Channel ${channelId} is not text-based`);
     }
 
-    const embed = buildAnnouncementEmbed(event, announcement);
+    const embed = buildAnnouncementEmbed(gated.event, announcement);
     const msg = await channel.send({ embeds: [embed] });
 
     await prisma.event_announcements.update({

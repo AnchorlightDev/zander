@@ -139,7 +139,8 @@ async function fetchLuckPermsUserRanks() {
           AND lpUserTitle.permission LIKE CONCAT('meta.group\\\\.', SUBSTRING_INDEX(lup.permission, '.', -1), '\\\\.title.%')
           AND lpUserTitle.value = 1
       WHERE lup.permission LIKE 'group.%'
-        AND lup.value = 1`,
+        AND lup.value = 1
+        AND (lup.expiry IS NULL OR lup.expiry = 0 OR lup.expiry > UNIX_TIMESTAMP())`,
       function (error, results) {
         if (error) return reject(error);
         resolve(results || []);

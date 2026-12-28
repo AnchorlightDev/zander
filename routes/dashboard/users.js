@@ -43,6 +43,9 @@ async function mayRecoverAccount(req, targetUserId) {
   const target = await new UserGetter().byUserId(targetUserId);
   if (!target) return true; // the API will answer "User not found"
   const targetPermissions = await getUserPermissions(target);
+  // An unreadable permission list is not an empty one: refuse rather than
+  // treat an admin as holding nothing.
+  if (targetPermissions?.lookupFailed) return false;
   const actorPermissions = Array.isArray(actor.permissions) ? actor.permissions : [];
   return (targetPermissions || []).every((node) => holdsNode(actorPermissions, node));
 }
@@ -90,6 +93,8 @@ export default function dashboardUsersRoute(app, fetch, config, db, features, la
     const queryString = new URLSearchParams({
       page: String(page),
       limit: String(limit),
+      // Only staff who may see emails can search by one.
+      ...(hasPermissionSilent(EMAIL_PERMISSION, req.session?.user?.permissions) ? { searchEmail: "1" } : {}),
       ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)),
     }).toString();
 
@@ -143,7 +148,7 @@ export default function dashboardUsersRoute(app, fetch, config, db, features, la
     if (!q || q.length < 2) return res.send({ results: [] });
 
     try {
-      const data = await proxyToApi(fetch, "GET", `/admin/users?search=${encodeURIComponent(q)}&limit=8`);
+      const data = await proxyToApi(fetch, "GET", `/admin/users?search=${encodeURIComponent(q)}&limit=8${hasPermissionSilent(EMAIL_PERMISSION, req.session?.user?.permissions) ? "&searchEmail=1" : ""}`);
       const results = (data.data || []).map((user) => ({
         userId: user.userId,
         username: user.username,

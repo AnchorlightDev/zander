@@ -38,6 +38,7 @@ import {
   deactivatePlatformConnection,
 } from "../controllers/watchController.js";
 import { checkAndReportNickname } from "../lib/discord/nicknameCheck.mjs";
+import { hasPermission as holdsNode } from "../lib/discord/permissions.mjs";
 import { syncMemberRankRoles, stripAllTrackedRankRoles } from "../lib/discord/rankRoleSync.mjs";
 import { syncLinkedRoleForDiscordId } from "../lib/discord/linkedRoleSync.mjs";
 import { syncBoosterRewardsForDiscordId } from "../controllers/boosterRewardController.js";
@@ -181,6 +182,11 @@ export default function profileSiteRoutes(
           contextPermissions = null;
         }
 
+        // Wildcards (zander.web.*, *) count, the same as on the dashboard.
+        const canSeePunishments = holdsNode(contextPermissions, "zander.web.punishments");
+        const canSeeAudit = holdsNode(contextPermissions, "zander.web.audit");
+        const canSeeReports = holdsNode(contextPermissions, "zander.web.reports");
+
         //
         // Grab user punishments (direct DB query, no HTTP self-call)
         //
@@ -190,11 +196,7 @@ export default function profileSiteRoutes(
         const isViewingOwnProfile = Boolean(
           req.session.user && profileData && req.session.user.userId === profileData.userId
         );
-        if (
-          isViewingOwnProfile ||
-          (contextPermissions &&
-            contextPermissions.includes("zander.web.punishments"))
-        ) {
+        if (isViewingOwnProfile || canSeePunishments) {
           profilePunishmentsApiData = await getUserPunishments(username);
 
           // Also fetch Discord punishments for this user
@@ -269,6 +271,9 @@ export default function profileSiteRoutes(
           profileSession: await getUserLastSession(profileData.userId),
           moment: moment,
           contextPermissions: contextPermissions,
+          canSeePunishments: canSeePunishments,
+          canSeeAudit: canSeeAudit,
+          canSeeReports: canSeeReports,
           platformConnections: profilePlatformConnections,
           profileBadges: profileBadges,
           canViewUserTickets: canViewUserTickets(req.session.user, contextPermissions),

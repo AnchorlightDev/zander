@@ -234,11 +234,19 @@ export class ShopDirectoryCommand extends Command {
           } else if (i.customId === 'next_page') {
             currentPageIndex++;
           }
+          // A second click can arrive before the button is disabled, so keep
+          // the index inside the pages that exist.
+          currentPageIndex = Math.max(0, Math.min(shopPages.length - 1, currentPageIndex));
 
-          await i.update({
-            embeds: [createEmbed(currentPageIndex)],
-            components: [getRow(currentPageIndex)]
-          });
+          try {
+            await i.update({
+              embeds: [createEmbed(currentPageIndex)],
+              components: [getRow(currentPageIndex)]
+            });
+          } catch (error) {
+            console.error("Failed to update shop directory page:", error?.message || error);
+            await i.deferUpdate().catch(() => {});
+          }
         });
 
         collector.on('end', async () => {

@@ -24,8 +24,8 @@ import {
   getPaidPurchasesWithCommandRuns,
   incrementCommandRunAttempts,
   resetExecutorTask,
+  settlePaidPurchase,
   updateCommandRunStatus,
-  updatePurchaseStatus,
 } from "../controllers/webstoreController.js";
 
 const MAX_RETRIES = 3;
@@ -135,10 +135,11 @@ async function syncPurchaseStatuses() {
       const anyPending = statuses.some((s) => s === "queued" || s === "processing");
 
       if (allSettledOk) {
-        await updatePurchaseStatus(purchaseId, "fulfilled");
+        // Only from 'paid': a refund that landed since the read above stays.
+        await settlePaidPurchase(purchaseId, "fulfilled");
       } else if (anyFailed && !anyPending) {
         // All runs have settled but at least one genuinely failed
-        await updatePurchaseStatus(purchaseId, "failed");
+        await settlePaidPurchase(purchaseId, "failed");
       }
       // Otherwise leave the purchase as 'paid' while commands are still running
     } catch (err) {

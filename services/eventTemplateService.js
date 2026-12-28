@@ -533,8 +533,10 @@ export function computeNextGenerationDate(template, fromDate = null) {
 
   if (template.recurrenceType === "custom" && template.recurrenceEveryDays) {
     const every = template.recurrenceEveryDays;
-    // Anchor the next generation to the current generation time
+    // N days on, at midnight UTC. Keeping the time of day would push each
+    // generation past the hourly cron tick, drifting an hour later per cycle.
     const next = new Date(base.getTime() + every * 86400000);
+    next.setUTCHours(0, 0, 0, 0);
     return next;
   }
 
@@ -591,8 +593,10 @@ export function computeNextEventDate(template, fromDate = null) {
   }
 
   if (template.recurrenceType === "custom" && template.recurrenceEveryDays) {
-    const last = template.lastGeneratedAt ? new Date(template.lastGeneratedAt) : base;
-    const next = new Date(last.getTime() + template.recurrenceEveryDays * 86400000);
+    // N days from today. Anchoring on lastGeneratedAt (which is also what the
+    // next generation time is anchored on) made every draft after the first
+    // land on the day it was generated, duplicating the first one.
+    const next = new Date(base.getTime() + template.recurrenceEveryDays * 86400000);
     return next;
   }
 

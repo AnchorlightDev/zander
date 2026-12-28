@@ -12,6 +12,12 @@ describe("checkReportedUsername", () => {
     }
   });
 
+  it("accepts a Bedrock player's name, which is stored with a leading dot", () => {
+    expect(checkReportedUsername(".Steve_123", "FORUM")).toEqual({ ok: true, username: ".Steve_123", needsLookup: true });
+    expect(checkReportedUsername("..Steve", "FORUM").ok).toBe(false);
+    expect(checkReportedUsername("Ste.ve", "FORUM").ok).toBe(false);
+  });
+
   it("rejects names Minecraft would never allow", () => {
     for (const bad of ["ab", "a".repeat(17), "bad name", "evil<b>", "dash-name", "émile", "@everyone"]) {
       const result = checkReportedUsername(bad, "INGAME");

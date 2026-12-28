@@ -17,6 +17,9 @@
  *
  * Command templates support the following placeholders:
  *   {{ username }}          — recipient Minecraft username
+ *   {{ uuid }}              - recipient Minecraft UUID (empty if they have no
+ *                             account). `lp user {{ username }} ...` commands
+ *                             are sent with the UUID automatically.
  *   {{ purchaserUsername }} — purchaser Minecraft username, or "Anonymous"
  *                             for an anonymous gift
  *   {{ purchaserUsernameReal }} — purchaser Minecraft username, always real
@@ -627,6 +630,15 @@ export async function getPurchaseById(purchaseId) {
   return rows[0] || null;
 }
 
+export async function getPurchaseByPrintifyOrderId(printifyOrderId) {
+  if (!printifyOrderId) return null;
+  const rows = await query(
+    "SELECT * FROM webstorePurchases WHERE printifyOrderId = ? LIMIT 1",
+    [String(printifyOrderId)]
+  );
+  return rows[0] || null;
+}
+
 export async function getPurchaseByPaymentIntentId(paymentIntentId) {
   if (!paymentIntentId) return null;
   const rows = await query(
@@ -655,6 +667,50 @@ export async function countUserItemPurchases(userId, itemSlug) {
     [userId, ...slugs]
   );
   return Number(rows[0]?.total || 0);
+}
+
+/**
+ * Close the buyer's other open checkouts for a limited item, so opening several
+ * checkout tabs before paying cannot buy past the limit: only the newest
+ * checkout can still be paid. A closed checkout's purchase is marked failed.
+ *
+ * @returns {Promise<number>} checkouts Stripe would not close (already paid, the
+ *   webhook is on its way); the caller counts these toward the limit.
+ * @throws when Stripe cannot be reached
+ */
+export async function expireOpenCheckouts(userId, itemSlug) {
+  if (!userId || !itemSlug) return 0;
+  const slugs = Array.isArray(itemSlug) ? itemSlug : [itemSlug];
+  if (!slugs.length) return 0;
+  const placeholders = slugs.map(() => "?").join(",");
+  // Stripe closes a checkout by itself after 24 hours.
+  const rows = await query(
+    `SELECT purchaseId, stripeSessionId
+       FROM webstorePurchases
+      WHERE userId = ? AND itemSlug IN (${placeholders})
+        AND status = 'pending' AND createdAt > NOW() - INTERVAL 1 DAY`,
+    [userId, ...slugs]
+  );
+
+  let stillOpen = 0;
+  for (const row of rows) {
+    const response = await fetch(
+      `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(row.stripeSessionId)}/expire`,
+      { method: "POST", headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` } }
+    );
+    if (response.ok) {
+      await query(
+        "UPDATE webstorePurchases SET status = 'failed', updatedAt = NOW() WHERE purchaseId = ? AND status = 'pending'",
+        [row.purchaseId]
+      );
+    } else if (response.status >= 500) {
+      throw new Error(`Stripe checkout expire error ${response.status}`);
+    } else {
+      // Stripe only refuses a checkout that is no longer open.
+      stillOpen += 1;
+    }
+  }
+  return stillOpen;
 }
 
 /**
@@ -709,6 +765,18 @@ export async function updatePurchaseStatus(purchaseId, status) {
 /**
  * Return paginated purchase history for a given user, newest first.
  */
+/**
+ * Move a purchase from 'paid' to its final status once its commands finish.
+ * Does nothing if it left 'paid' in the meantime (refunded, say), so a late
+ * roll-up cannot overwrite a refund.
+ */
+export async function settlePaidPurchase(purchaseId, status) {
+  return query(
+    "UPDATE webstorePurchases SET status = ?, updatedAt = NOW() WHERE purchaseId = ? AND status = 'paid'",
+    [status, purchaseId]
+  );
+}
+
 export async function getPurchaseHistory(userId, limit = 20, offset = 0) {
   return query(
     `SELECT purchaseId, itemName, purchaseType, recipientMinecraftUsername,
@@ -1023,6 +1091,35 @@ export async function recordWebhookEvent({ stripeEventId, purchaseId, eventType,
 // Command execution via executorTasks
 // ---------------------------------------------------------------------------
 
+const PLAYER_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * The recipient's UUID from their account, or null. A failed lookup never
+ * blocks a paid grant: the command is then addressed by name as before.
+ */
+async function lookupPlayerUuid(username) {
+  if (!username) return null;
+  try {
+    const rows = await query("SELECT uuid FROM users WHERE username = ? LIMIT 1", [username]);
+    const uuid = rows?.[0]?.uuid;
+    return typeof uuid === "string" && PLAYER_UUID.test(uuid) ? uuid : null;
+  } catch (err) {
+    console.error(`[webstore] could not look up the UUID for ${username}:`, err.message);
+    return null;
+  }
+}
+
+/**
+ * Point a `lp user {{ username }} ...` command at the player's UUID.
+ * LuckPerms refuses a Bedrock name (leading dot) on any server that does not
+ * have allow-invalid-usernames on, and the task still reports "completed", so
+ * a paid rank silently never arrives. It accepts a UUID everywhere.
+ */
+export function addressLuckPermsByUuid(template, uuid) {
+  if (typeof template !== "string" || !uuid) return template;
+  return template.replace(/^(\s*\/?(?:lp|luckperms|perm|perms|permission|permissions)\s+user\s+)\{\{\s*username\s*\}\}/i, "$1{{ uuid }}");
+}
+
 /**
  * Enqueue Minecraft console commands via executorTasks.
  * Each entry in `commands` is { commandTemplate, commandType } — only
@@ -1043,6 +1140,9 @@ export async function enqueueCommands({
   const minecraftCmds = commands.filter((c) => (c.commandType || "minecraft") === "minecraft");
   if (!minecraftCmds.length) return [];
 
+  const uuid = metadata?.uuid || (await lookupPlayerUuid(metadata?.username));
+  metadata = { ...metadata, uuid: uuid || "" };
+
   // All of a purchase's commands, and each task's run row, commit together.
   // The webhook treats "any grant run exists" as already fulfilled, so a
   // partial enqueue followed by a Stripe retry would either grant twice or
@@ -1051,7 +1151,7 @@ export async function enqueueCommands({
     const runIds = [];
 
     for (const cmd of minecraftCmds) {
-      const resolvedCommand = resolveCommandTemplate(cmd.commandTemplate, metadata);
+      const resolvedCommand = resolveCommandTemplate(addressLuckPermsByUuid(cmd.commandTemplate, uuid), metadata);
 
       // Insert executor task — picked up by zander-addon and run as a console command.
       // Use the command's configured serverSlug so the right server claims the task.
@@ -1478,6 +1578,22 @@ export async function fulfillPurchase(purchase, item, discord = {}) {
   }
 }
 
+/** Whether a renewal invoice's grant commands are already in the queue. */
+async function renewalCommandsQueued(stripeSubscriptionId, invoiceId) {
+  // The invoice id is a Stripe id (letters, digits, underscore), stored as-is
+  // in the task's JSON metadata by enqueueCommands.
+  const needle = `"invoiceId":${JSON.stringify(String(invoiceId))}`;
+  const rows = await query(
+    `SELECT COUNT(*) AS total
+       FROM webstoreCommandRuns cr
+       JOIN executorTasks t ON t.executorTaskId = cr.executorTaskId
+      WHERE cr.stripeSubscriptionId = ? AND cr.action = 'grant'
+        AND INSTR(t.metadata, ?) > 0`,
+    [stripeSubscriptionId, needle]
+  );
+  return Number(rows[0]?.total || 0) > 0;
+}
+
 /**
  * Run grant commands for a subscription renewal period.
  *
@@ -1485,8 +1601,15 @@ export async function fulfillPurchase(purchase, item, discord = {}) {
  * @param {Array<{commandTemplate,commandType}>} grantCommands
  * @param {{ discordClient, guildId }} [discord]
  */
-export async function fulfillSubscriptionRenewal(subscription, grantCommands, discord = {}) {
+export async function fulfillSubscriptionRenewal(subscription, grantCommands, discord = {}, { invoiceId = null } = {}) {
   if (!grantCommands.length) return;
+
+  // A retried webhook must not queue the same invoice's commands again: for a
+  // "give a key" command that is a second key. Discord roles below are safe to
+  // repeat, and a retry may be the only chance to finish them.
+  const alreadyQueued = invoiceId
+    ? await renewalCommandsQueued(subscription.stripeSubscriptionId, invoiceId)
+    : false;
 
   const metadata = {
     username: subscription.recipientMinecraftUsername,
@@ -1499,15 +1622,18 @@ export async function fulfillSubscriptionRenewal(subscription, grantCommands, di
       subscription.recipientMinecraftUsername !== subscription.purchaserMinecraftUsername
         ? "true"
         : "false",
+    ...(invoiceId ? { invoiceId: String(invoiceId) } : {}),
   };
 
-  await enqueueCommands({
-    purchaseId: subscription.purchaseId,
-    stripeSubscriptionId: subscription.stripeSubscriptionId,
-    action: "grant",
-    commands: grantCommands,
-    metadata,
-  });
+  if (!alreadyQueued) {
+    await enqueueCommands({
+      purchaseId: subscription.purchaseId,
+      stripeSubscriptionId: subscription.stripeSubscriptionId,
+      action: "grant",
+      commands: grantCommands,
+      metadata,
+    });
+  }
   if (discord.discordClient) {
     await executeDiscordRoleCommands({
       purchaseId: subscription.purchaseId,
@@ -1521,6 +1647,83 @@ export async function fulfillSubscriptionRenewal(subscription, grantCommands, di
   }
 }
 
+/** One revoke command as it would run for a player, for comparing two of them. */
+function revokeCommandKey(cmd, recipient) {
+  const type = cmd.commandType || "minecraft";
+  const command = resolveCommandTemplate(cmd.commandTemplate, { username: recipient })
+    .trim()
+    .replace(/^\//, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  return `${type}|${command}`;
+}
+
+/**
+ * Leave out the revoke commands that would take away something the player
+ * still holds through another purchase: an active or past_due subscription, or
+ * a one-time purchase that was paid for and not refunded. Without this, a
+ * monthly rank ending also stripped the same rank bought permanently.
+ *
+ * A command is kept back when another live entitlement of the same recipient
+ * has the same revoke command (same type, same command once the player's name
+ * is filled in, and the same server unless either runs on any server).
+ *
+ * @param {object} opts
+ * @param {string} opts.recipient                        Minecraft username
+ * @param {Array<{commandTemplate,commandType,serverSlug}>} opts.revokeCommands
+ * @param {string|null} [opts.exceptStripeSubscriptionId]  the subscription that is ending
+ * @param {number|null} [opts.exceptPurchaseId]            the purchase being reversed
+ * @returns {Promise<Array>} the commands that should still run
+ */
+export async function dropRevokesStillEntitled({
+  recipient,
+  revokeCommands,
+  exceptStripeSubscriptionId = null,
+  exceptPurchaseId = null,
+}) {
+  if (!Array.isArray(revokeCommands) || !revokeCommands.length || !recipient) return revokeCommands || [];
+
+  const held = await query(
+    `SELECT stripePriceId AS priceId
+       FROM webstoreSubscriptions
+      WHERE recipientMinecraftUsername = ?
+        AND status IN ('active', 'past_due')
+        AND stripeSubscriptionId <> ?
+     UNION
+     SELECT itemSlug AS priceId
+       FROM webstorePurchases
+      WHERE recipientMinecraftUsername = ?
+        AND purchaseType = 'one_time'
+        AND status IN ('paid', 'fulfilled')
+        AND purchaseId <> ?`,
+    [recipient, exceptStripeSubscriptionId || "", recipient, Number(exceptPurchaseId) || 0]
+  );
+  const priceIds = [...new Set(held.map((row) => row.priceId).filter(Boolean))];
+  if (!priceIds.length) return revokeCommands;
+
+  const stillHeld = await query(
+    `SELECT commandTemplate, commandType, serverSlug
+       FROM webstoreStripeCommands
+      WHERE action = 'revoke' AND stripePriceId IN (${priceIds.map(() => "?").join(",")})`,
+    priceIds
+  );
+  if (!stillHeld.length) return revokeCommands;
+
+  const sameServer = (a, b) => {
+    const left = a.serverSlug || "any";
+    const right = b.serverSlug || "any";
+    return left === "any" || right === "any" || left === right;
+  };
+  return revokeCommands.filter((cmd) => {
+    const key = revokeCommandKey(cmd, recipient);
+    const keep = !stillHeld.some((other) => revokeCommandKey(other, recipient) === key && sameServer(cmd, other));
+    if (!keep) {
+      console.log(`[webstore] revoke skipped for ${recipient}, still held through another purchase: ${cmd.commandTemplate}`);
+    }
+    return keep;
+  });
+}
+
 /**
  * Run revoke commands when a subscription is cancelled or expires.
  *
@@ -1529,6 +1732,11 @@ export async function fulfillSubscriptionRenewal(subscription, grantCommands, di
  * @param {{ discordClient, guildId }} [discord]
  */
 export async function revokeSubscription(subscription, revokeCommands, discord = {}) {
+  revokeCommands = await dropRevokesStillEntitled({
+    recipient: subscription.recipientMinecraftUsername,
+    revokeCommands,
+    exceptStripeSubscriptionId: subscription.stripeSubscriptionId,
+  });
   if (!revokeCommands.length) return;
 
   const metadata = {
@@ -1573,6 +1781,11 @@ export async function revokeSubscription(subscription, revokeCommands, discord =
  * @param {{ discordClient, guildId }} [discord]
  */
 export async function revokePurchase(purchase, revokeCommands, discord = {}) {
+  revokeCommands = await dropRevokesStillEntitled({
+    recipient: purchase.recipientMinecraftUsername,
+    revokeCommands,
+    exceptPurchaseId: purchase.purchaseId,
+  });
   if (!revokeCommands.length) return;
 
   const metadata = buildCommandMetadata(purchase);
@@ -1894,9 +2107,15 @@ export async function copyPriceConfiguration(fromPriceId, toPriceId) {
       [toPriceId, fromPriceId]
     );
     await q(
-      `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder)
-       SELECT ?, categoryId, categoryManual, visible, sortOrder
+      `INSERT INTO webstoreItemSettings (stripePriceId, categoryId, categoryManual, visible, sortOrder, availableFrom, availableUntil)
+       SELECT ?, categoryId, categoryManual, visible, sortOrder, availableFrom, availableUntil
          FROM webstoreItemSettings WHERE stripePriceId = ?`,
+      [toPriceId, fromPriceId]
+    );
+    // Without these the new price could be bought by any rank.
+    await q(
+      `INSERT INTO webstoreItemRankAccess (stripePriceId, rankSlug)
+       SELECT ?, rankSlug FROM webstoreItemRankAccess WHERE stripePriceId = ?`,
       [toPriceId, fromPriceId]
     );
     // Point what refers to the product at the new price: rank catalogue

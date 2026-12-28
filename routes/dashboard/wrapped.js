@@ -262,8 +262,6 @@ export default function dashboardWrappedRoute(app, config, features, lang) {
       return res.redirect("/dashboard/wrapped?error=No+file+provided");
     }
 
-    const mimeOk = typeof data.mimetype === "string" && data.mimetype.startsWith("audio/");
-
     try {
       const chunks = [];
       let total = 0;
@@ -280,7 +278,8 @@ export default function dashboardWrappedRoute(app, config, features, lang) {
       }
       const buffer = Buffer.concat(chunks);
 
-      if (!mimeOk && !looksLikeAudio(buffer)) {
+      // The content type is whatever the browser sent, so only the bytes count.
+      if (!looksLikeAudio(buffer)) {
         return res.redirect("/dashboard/wrapped?error=That+file+does+not+look+like+audio+(mp3/ogg/wav/m4a)");
       }
 

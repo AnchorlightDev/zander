@@ -255,31 +255,45 @@ export async function getPendingAppeals() {
 
 /**
  * Review (approve or reject) an appeal.
+ *
+ * Only a pending appeal can be reviewed, and the appeal and its punishment
+ * change together or not at all.
+ *
+ * @returns {Promise<boolean>} false when there is no such pending appeal.
  */
 export async function reviewAppeal({ appealId, status, reviewerDiscordUserId, reviewerNotes }) {
-  await executeQuery(
-    `UPDATE discord_punishment_appeals
-     SET status = ?, reviewer_discord_user_id = ?, reviewer_notes = ?, reviewed_at = NOW()
-     WHERE id = ?`,
-    [status, reviewerDiscordUserId, reviewerNotes || null, appealId]
-  );
-
-  const appeal = await getAppealById(appealId);
-  if (!appeal) return;
-
-  if (status === "APPROVED") {
-    await executeQuery(
-      `UPDATE discord_punishments SET status = 'APPEALED', lifted_at = NOW() WHERE id = ?`,
-      [appeal.punishment_id]
+  return withPoolTransaction(async (q) => {
+    const result = await q(
+      `UPDATE discord_punishment_appeals
+       SET status = ?, reviewer_discord_user_id = ?, reviewer_notes = ?, reviewed_at = NOW()
+       WHERE id = ? AND status = 'PENDING'`,
+      [status, reviewerDiscordUserId, reviewerNotes || null, appealId]
     );
-  } else if (status === "REJECTED") {
-    await executeQuery(
-      // Only from APPEAL_PENDING: a row lifted while the appeal was open must
-      // not flip back to an enforced state.
-      `UPDATE discord_punishments SET status = 'APPEAL_REJECTED' WHERE id = ? AND status = 'APPEAL_PENDING'`,
-      [appeal.punishment_id]
+    if (!result?.affectedRows) return false;
+
+    const [appeal] = await q(
+      `SELECT punishment_id FROM discord_punishment_appeals WHERE id = ?`,
+      [appealId]
     );
-  }
+    if (!appeal) return false;
+
+    if (status === "APPROVED") {
+      await q(
+        // A punishment that already ended is left as it is.
+        `UPDATE discord_punishments SET status = 'APPEALED', lifted_at = NOW()
+         WHERE id = ? AND status NOT IN ('APPEALED', 'EXPIRED', 'LIFTED')`,
+        [appeal.punishment_id]
+      );
+    } else if (status === "REJECTED") {
+      await q(
+        // Only from APPEAL_PENDING: a row lifted while the appeal was open must
+        // not flip back to an enforced state.
+        `UPDATE discord_punishments SET status = 'APPEAL_REJECTED' WHERE id = ? AND status = 'APPEAL_PENDING'`,
+        [appeal.punishment_id]
+      );
+    }
+    return true;
+  });
 }
 
 /**
@@ -356,6 +370,7 @@ export async function hasActiveWebBan(playerId) {
      WHERE target_player_id = ? AND platform = 'WEB'
        AND type IN ('TEMP_BAN', 'PERM_BAN')
        AND status = 'ACTIVE'
+       AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP())
      LIMIT 1`,
     [playerId]
   );
@@ -401,6 +416,7 @@ export async function getActiveWebPunishments(playerId) {
   return executeQuery(
     `SELECT * FROM discord_punishments
      WHERE target_player_id = ? AND platform = 'WEB' AND status = 'ACTIVE'
+       AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP())
      ORDER BY created_at DESC`,
     [playerId]
   );

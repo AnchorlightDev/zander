@@ -569,7 +569,7 @@ export default function supportRoutes(
         return res.redirect("/support");
       }
 
-      const nextStatus = (req.body.status || "").toLowerCase();
+      const nextStatus = String(req.body?.status || "").toLowerCase();
       if (!["open", "closed", "pending"].includes(nextStatus)) {
         setBannerCookie("warning", "Invalid ticket status provided.", res);
         return res.redirect(`/support/ticket/${req.params.id}`);
@@ -1075,6 +1075,14 @@ export default function supportRoutes(
         return res.redirect(`/support/ticket/${req.params.id}`);
       }
 
+      // Only someone who is on the ticket can be taken off it. Without this a
+      // person with access through a group could "remove" themselves, which
+      // wrote a false status line into the ticket and its Discord channel.
+      if (!participants.users.some((participant) => Number(participant.userId) === Number(user.userId))) {
+        setBannerCookie("warning", "That user is not on this ticket.", res);
+        return res.redirect(`/support/ticket/${req.params.id}`);
+      }
+
       // Members may remove only themselves; removing someone else (a staff
       // member who joined, say) needs the participants node or staff status.
       const removingSelf = Number(user.userId) === Number(req.session.user.userId);
@@ -1291,8 +1299,10 @@ export default function supportRoutes(
         return res.redirect("/support/create");
       }
 
+      // Use the parsed number from here on: the raw form value can be "3abc"
+      // or an array, which would reach the SQL below as written.
+      const categoryId = Number.parseInt(category, 10);
       if (!isManual) {
-        const categoryId = Number.parseInt(category, 10);
         const categoryRow = Number.isInteger(categoryId) ? await getCategoryById(categoryId) : null;
         if (!categoryRow || categoryRow.enabled === 0 || categoryRow.enabled === false) {
           setBannerCookie("warning", "Please choose a valid ticket category.", res);
@@ -1300,7 +1310,7 @@ export default function supportRoutes(
         }
       }
 
-      let selectedCategoryId = category;
+      let selectedCategoryId = categoryId;
       let staffRoleIds = [];
       let categoryName = "";
       let manualUser = null;
@@ -1318,8 +1328,8 @@ export default function supportRoutes(
         categoryName = "Uncategorised";
         parentCategoryId = null;
       } else {
-        staffRoleIds = await getCategoryPermissions(category);
-        categoryName = await getCategoryName(category);
+        staffRoleIds = await getCategoryPermissions(categoryId);
+        categoryName = await getCategoryName(categoryId);
       }
 
       const ticketRecord = await createSupportTicket(

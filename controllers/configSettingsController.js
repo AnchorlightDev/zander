@@ -188,6 +188,9 @@ export async function applyConfigOverrides() {
     const legacyFeatures = readLegacyFile("features.json");
     baseline = mergeDeep(DEFAULT_CONFIG, legacyConfig || {});
     featureBaseline = mergeDeep(DEFAULT_FEATURES, legacyFeatures || {});
+    // The base may have loaded before the failure; the baselines above just
+    // replaced it, so the sync loop has to read it from the database again.
+    baseLoaded = false;
     overlay(new Map());
     overlayFeatures(new Map());
     console.warn(

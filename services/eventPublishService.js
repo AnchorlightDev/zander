@@ -27,12 +27,32 @@ export function discordConfig() {
  * announcement message is skipped (the scheduled event and website page still
  * run), for launches where a separate scheduled announcement covers it.
  */
-export async function runPublishSideEffects(eventId, { suppressDiscordMessage = false } = {}) {
+export async function runPublishSideEffects(eventId, options = {}) {
+  // One run at a time per event. Two overlapping approve or publish requests
+  // both reach here (the loser of the status race is not told it lost), and
+  // side by side each would post its own message and scheduled event.
+  const key = String(eventId);
+  const previous = publishRuns.get(key) || Promise.resolve();
+  const run = previous.catch(() => {}).then(() => runPublishSideEffectsOnce(eventId, options));
+  publishRuns.set(key, run);
+  try {
+    return await run;
+  } finally {
+    if (publishRuns.get(key) === run) publishRuns.delete(key);
+  }
+}
+
+/** Publish side effects in flight, by event id. */
+const publishRuns = new Map();
+
+async function runPublishSideEffectsOnce(eventId, { suppressDiscordMessage = false } = {}) {
   const event = await getEventById(eventId);
   if (!event) return;
-  await runDiscordActionsForEvent(event, "on_publish", discordConfig(), {
-    skipActionTypes: suppressDiscordMessage ? ["discord_message"] : [],
-  });
+  const skipActionTypes = suppressDiscordMessage ? ["discord_message"] : [];
+  // Read after any earlier run finished, so what it posted is not posted again.
+  if (event.discordMessageId && !skipActionTypes.includes("discord_message")) skipActionTypes.push("discord_message");
+  if (event.discordGuildEventId) skipActionTypes.push("discord_guild_event");
+  await runDiscordActionsForEvent(event, "on_publish", discordConfig(), { skipActionTypes });
 }
 
 /** Statuses a scheduled publish refuses, with the reason given. */

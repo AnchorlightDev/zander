@@ -134,14 +134,18 @@ export async function buildLeaderboardContext(period, { rebuild = false } = {}) 
   // playerbase). Rows are keyed by Discord id; map to a Zander userId where we
   // know one, else keep a synthetic "d:<id>" key so ranks stay correct even for
   // members without a website account.
+  // Set by the MineMonitor client when a leaderboard failed in a way that
+  // should pass (timeout, 5xx). Such a context is not cached and not saved
+  // into anyone's Wrapped.
+  const outage = { hit: false };
   if (isMineMonitorConfigured()) {
     const [msgs, reacts, voice, repMc, repDiscord, shops] = await Promise.all([
-      fetchWrappedLeaderboard("messages", start, end),
-      fetchWrappedLeaderboard("reactions", start, end),
-      fetchWrappedLeaderboard("voiceSeconds", start, end),
-      fetchWrappedLeaderboard("reputationMinecraft", start, end),
-      fetchWrappedLeaderboard("reputationDiscord", start, end),
-      fetchWrappedLeaderboard("shopPurchases", start, end),
+      fetchWrappedLeaderboard("messages", start, end, { outage }),
+      fetchWrappedLeaderboard("reactions", start, end, { outage }),
+      fetchWrappedLeaderboard("voiceSeconds", start, end, { outage }),
+      fetchWrappedLeaderboard("reputationMinecraft", start, end, { outage }),
+      fetchWrappedLeaderboard("reputationDiscord", start, end, { outage }),
+      fetchWrappedLeaderboard("shopPurchases", start, end, { outage }),
     ]);
 
     const ingest = (list, dest, xform = (v) => v) => {
@@ -199,6 +203,11 @@ export async function buildLeaderboardContext(period, { rebuild = false } = {}) 
     if (avatars[i]) ctx.avatars[u.userId] = avatars[i];
   });
 
+  if (outage.hit) {
+    ctx.incomplete = true;
+    return ctx;
+  }
+
   await writeLeaderboardCache(period.year, ctx);
   return ctx;
 }
@@ -225,7 +234,8 @@ async function getBlockBoard(period, blockId) {
   const fresh = await readLeaderboardCache(period.year, ANY_AGE);
   if (fresh && fresh.data && fresh.data.version === LEADERBOARD_CONTEXT_VERSION) {
     fresh.data.blocks = { ...(fresh.data.blocks || {}), [blockId]: board };
-    await writeLeaderboardCache(period.year, fresh.data);
+    // Adding one block board must not make the whole cache look new.
+    await writeLeaderboardCache(period.year, fresh.data, { keepComputedAt: true });
   }
   return board;
 }
@@ -287,9 +297,12 @@ export async function buildWrappedPayload(user, opts = {}) {
   const start = new Date(period.start);
   const end = new Date(period.end);
 
+  const statsOutage = { hit: false };
   const [zander, mm, context, priorRun, ingameBuddies] = await Promise.all([
     getZanderStatsForUser(user.userId, start, end),
-    user.uuid ? fetchWrappedStats(user.uuid, start, end) : Promise.resolve(null),
+    user.uuid
+      ? fetchWrappedStats(user.uuid, start, end, { outage: statsOutage })
+      : Promise.resolve(null),
     opts.context
       ? Promise.resolve(opts.context)
       : buildLeaderboardContext(period, { rebuild: Boolean(opts.force) }),
@@ -452,6 +465,13 @@ export async function buildWrappedPayload(user, opts = {}) {
   // explicit force rebuild — admin-only — overwrites it.
   if (existing && !opts.force) return existing;
 
+  // A saved run never changes, so do not save one built while MineMonitor was
+  // briefly unreachable: it would be missing those slides and ranks for good.
+  // The player (or the admin forcing a rebuild) can try again shortly.
+  if (statsOutage.hit || context.incomplete) {
+    throw new Error("MineMonitor did not answer in time, so this Wrapped was not saved.");
+  }
+
   const shareId = existing?.shareId || generateShareId();
 
   return upsertWrappedRun({
@@ -486,7 +506,10 @@ export async function buildWrappedPreview(user, { period, rebuildLeaderboard = f
 /** Refetch MineMonitor for every linked user and rewrite the period's rank cache. */
 export async function rebuildWrappedLeaderboard(period) {
   const resolved = period || (await getConfiguredWrappedPeriod());
-  await buildLeaderboardContext(resolved, { rebuild: true });
+  const ctx = await buildLeaderboardContext(resolved, { rebuild: true });
+  if (ctx.incomplete) {
+    throw new Error("MineMonitor did not answer in time, so the leaderboard was not rebuilt.");
+  }
   return resolved;
 }
 

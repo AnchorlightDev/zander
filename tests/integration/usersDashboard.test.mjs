@@ -72,9 +72,9 @@ describe("usersAdminController — search and filters", () => {
     vi.clearAllMocks();
   });
 
-  it("searches by username, uuid, email, and discordId together", async () => {
+  it("searches by username, uuid, email, and discordId together for staff who may see emails", async () => {
     queueResults([], [{ total: 0 }]);
-    await getUsersList({ search: "Cerealraptor300" });
+    await getUsersList({ search: "Cerealraptor300", searchEmail: true });
 
     const [sql, params] = mockQuery.mock.calls[0];
     expect(sql).toContain("username LIKE ?");

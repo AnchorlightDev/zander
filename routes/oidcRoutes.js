@@ -79,6 +79,23 @@ export function registerOidcInteractions(instance) {
       return;
     }
 
+    // The reply is hijacked, so Fastify will not answer for us: any failure
+    // below has to end the response here or the browser waits forever.
+    try {
+      await finishInteraction(req, reply, provider, details);
+    } catch (error) {
+      console.error("[oidc] interaction failed:", error?.message || error);
+      if (!reply.raw.headersSent) {
+        reply.raw.writeHead(500, { "content-type": "text/html; charset=utf-8" });
+        reply.raw.end(page("Sign-in failed", "Something went wrong. Please start the sign-in again."));
+      } else if (!reply.raw.writableEnded) {
+        reply.raw.end();
+      }
+    }
+  });
+}
+
+async function finishInteraction(req, reply, provider, details) {
     const { params, uid } = details;
     const sessionUser = req.session?.user;
     const isMcp = params.client_id === mcpClientId();
@@ -138,7 +155,6 @@ export function registerOidcInteractions(instance) {
       { login: { accountId }, consent: { grantId } },
       { mergeWithLastSubmission: false }
     );
-  });
 }
 
 function escapeHtml(value) {

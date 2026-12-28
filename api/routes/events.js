@@ -100,12 +100,17 @@ function isReviewer(req) {
  * events belong to reviewers. These endpoints used to skip it, so an editor
  * could change what a published event posts.
  */
+// Once submitted, an event belongs to reviewers (the dashboard's
+// userCanEditEvent). Without "pending_review" an editor could rewrite an event
+// between its submission and its approval.
+const REVIEWER_ONLY_STATUSES = ["pending_review", "approved", "published"];
+
 async function eventChangeRefusal(req, eventId) {
   if (!isEditor(req)) return "You do not have permission to edit events.";
   const existing = await getEventById(eventId);
   if (!existing) return "Event not found";
-  if (["approved", "published"].includes(existing.status) && !isReviewer(req)) {
-    return "Only approvers can change an approved or published event.";
+  if (REVIEWER_ONLY_STATUSES.includes(existing.status) && !isReviewer(req)) {
+    return "Only approvers can change an event that is awaiting review, approved or published.";
   }
   return othersDraftRefusal(req, existing);
 }
@@ -337,8 +342,8 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
       if (!existing) return res.send({ success: false, message: "Event not found" });
 
       // Approved and published events may only be modified by reviewers
-      if (["approved", "published"].includes(existing.status) && !isReviewer(req)) {
-        return res.status(403).send({ success: false, message: `Only approvers can edit an ${existing.status} event.` });
+      if (REVIEWER_ONLY_STATUSES.includes(existing.status) && !isReviewer(req)) {
+        return res.status(403).send({ success: false, message: "Only approvers can edit an event that is awaiting review, approved or published." });
       }
       const ownRefusal = othersDraftRefusal(req, existing);
       if (ownRefusal) return res.status(403).send({ success: false, message: ownRefusal });
@@ -556,9 +561,11 @@ export default function eventsApiRoute(app, _config, _db, features, _lang) {
         return res.status(403).send({ success: false, message: "You do not have permission to cancel events." });
       }
       // Approved and published events can only be cancelled by reviewers
-      if (["approved", "published"].includes(existing.status) && !isReviewer(req)) {
-        return res.status(403).send({ success: false, message: "Only approvers can cancel an approved or live event." });
+      if (REVIEWER_ONLY_STATUSES.includes(existing.status) && !isReviewer(req)) {
+        return res.status(403).send({ success: false, message: "Only approvers can cancel an event that is awaiting review, approved or live." });
       }
+      const ownRefusal = othersDraftRefusal(req, existing);
+      if (ownRefusal) return res.status(403).send({ success: false, message: ownRefusal });
 
       const { actorId, actorName } = actorFromReq(req);
       const event = await cancelEvent(eventId, actorId, actorName, reason);

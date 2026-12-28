@@ -223,7 +223,7 @@ describe("validateSubmission", () => {
       expect(validateSubmission([upload], { pic: "/etc/passwd" }).errors).toEqual([
         "Picture must be an uploaded file.",
       ]);
-      expect(validateSubmission([upload], { pic: "https://cdn.example/a.png" }).ok).toBe(true);
+      expect(validateSubmission([upload], { pic: "https://res.cloudinary.com/demo/image/upload/a.png" }).ok).toBe(true);
     });
 
     it("enforces maxLength", () => {

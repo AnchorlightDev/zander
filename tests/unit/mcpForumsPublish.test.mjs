@@ -6,6 +6,7 @@ const mockDiscussion = {
   status: "draft",
   slug: "draft-post",
   categoryId: 1,
+  createdBy: 1,
   isLocked: false,
   isSticky: false,
   isArchived: false,
@@ -84,6 +85,19 @@ describe("forums_publish", () => {
       category: mockCategory,
     });
     await expect(tool.handler({ discussionId: 42 }, ctx)).rejects.toThrow("not a draft");
+  });
+
+  it("refuses to publish someone else's draft", async () => {
+    publishDiscussion.mockClear();
+    const other = { user: { ...ctx.user, userId: 2 } };
+    await expect(tool.handler({ discussionId: 42 }, other)).rejects.toThrow("your own drafts");
+    expect(publishDiscussion).not.toHaveBeenCalled();
+  });
+
+  it("lets a forum moderator publish someone else's draft", async () => {
+    const moderator = { user: { ...ctx.user, userId: 2, permissions: ["zander.web.forums", "zander.forums.moderate"] } };
+    const result = await tool.handler({ discussionId: 42 }, moderator);
+    expect(result.message).toBe("Discussion published.");
   });
 
   it("rejects a non-existent discussion", async () => {

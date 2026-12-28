@@ -14,6 +14,12 @@ describe("isSafeLocalPath", () => {
     expect(isSafeLocalPath("javascript:alert(1)")).toBe(false);
   });
 
+  it("refuses control characters, which browsers drop before reading the address", () => {
+    expect(isSafeLocalPath("/\t/evil.example")).toBe(false);
+    expect(isSafeLocalPath("/\x00/evil.example")).toBe(false);
+    expect(isSafeLocalPath("/forums\\evil.example")).toBe(false);
+  });
+
   it("refuses header injection and non-strings", () => {
     expect(isSafeLocalPath("/ok\r\nSet-Cookie: x=1")).toBe(false);
     expect(isSafeLocalPath(undefined)).toBe(false);

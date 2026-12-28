@@ -240,7 +240,9 @@ async function ensureUniqueCategorySlug(baseName, excludeCategoryId = null) {
 }
 
 async function ensureUniqueDiscussionSlug(categoryId, baseName, excludeDiscussionId = null, q = query) {
-  const baseSlug = slugify(baseName);
+  let baseSlug = slugify(baseName);
+  // /forums/discussion/:id/edit is the edit page, so "edit" cannot be a slug.
+  if (baseSlug === "edit") baseSlug = "edit-discussion";
   let candidate = baseSlug;
   let counter = 1;
   const MAX_ITERATIONS = 100;

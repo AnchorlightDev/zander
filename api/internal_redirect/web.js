@@ -47,6 +47,7 @@ export default function webRedirectRoute(app, config, lang, features) {
   app.post(baseEndpoint + "/user/profile/display", async function (req, res) {    
     if (!requireLogin(req, res)) return;
     // Add userId to req.body
+    req.body = req.body || {};
     req.body.userId = req.session.user.userId;
 
     // Make the API request
@@ -69,7 +70,7 @@ export default function webRedirectRoute(app, config, lang, features) {
 
     await postAPIRequest(
       `${process.env.siteAddress}/api/user/profile/banner`,
-      { userId: req.session.user.userId, profileBanner_url: req.body.profileBanner_url },
+      { userId: req.session.user.userId, profileBanner_url: req.body?.profileBanner_url },
       `${profileUrl}/edit`,
       res
     );
@@ -80,6 +81,7 @@ export default function webRedirectRoute(app, config, lang, features) {
 
   app.post(baseEndpoint + "/user/profile/personal", async function (req, res) {
     if (!requireLogin(req, res)) return;
+    req.body = req.body || {};
     req.body.userId = req.session.user.userId;
 
     await postAPIRequest(
@@ -98,6 +100,7 @@ export default function webRedirectRoute(app, config, lang, features) {
   app.post(baseEndpoint + "/user/profile/interests", async function (req, res) {
     if (!requireLogin(req, res)) return;
     // Add userId to req.body
+    req.body = req.body || {};
     req.body.userId = req.session.user.userId;
 
     await postAPIRequest(
@@ -116,6 +119,7 @@ export default function webRedirectRoute(app, config, lang, features) {
   app.post(baseEndpoint + "/user/profile/about", async function (req, res) {
     if (!requireLogin(req, res)) return;
     // Add userId to req.body
+    req.body = req.body || {};
     req.body.userId = req.session.user.userId;
 
     await postAPIRequest(
@@ -134,6 +138,7 @@ export default function webRedirectRoute(app, config, lang, features) {
   app.post(baseEndpoint + "/user/profile/social", async function (req, res) {
     if (!requireLogin(req, res)) return;
     // Add userId to req.body
+    req.body = req.body || {};
     req.body.userId = req.session.user.userId;
     
     await postAPIRequest(

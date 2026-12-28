@@ -1,4 +1,7 @@
 import { Listener } from "@sapphire/framework";
+import { createRequire } from "module";
+const require = createRequire(import.meta.url);
+const config = require("../lib/config/config.cjs");
 import { syncBoosterRewardsForMember } from "../controllers/boosterRewardController.js";
 
 /**
@@ -18,6 +21,9 @@ export class BoosterRewardsListener extends Listener {
 
   async run(oldMember, newMember) {
     if (!newMember?.guild || newMember.user?.bot) return;
+    // Boosting another guild the bot is in earns nothing here.
+    const guildId = config.discord?.guildId;
+    if (guildId && newMember.guild.id !== guildId) return;
     if (Boolean(oldMember?.premiumSince) === Boolean(newMember.premiumSince)) return;
 
     try {

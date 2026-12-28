@@ -41,6 +41,7 @@ export default function bridgeRedirectRoute(app, config, lang, features) {
   app.post(`${baseEndpoint}/command/add`, async function (req, res) {
     if (!(await hasPermission("zander.web.bridge", req, res, features))) return;
 
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     const tasksPayload = parseJsonPayload(req.body, "tasksJSON", res);
@@ -64,6 +65,7 @@ export default function bridgeRedirectRoute(app, config, lang, features) {
   app.post(`${baseEndpoint}/routine/run`, async function (req, res) {
     if (!(await hasPermission("zander.web.bridge", req, res, features))) return;
 
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     const metadataPayload = parseJsonPayload(req.body, "metadataJSON", res);
@@ -81,6 +83,7 @@ export default function bridgeRedirectRoute(app, config, lang, features) {
   app.post(`${baseEndpoint}/routine/save`, async function (req, res) {
     if (!(await hasPermission("zander.web.bridge", req, res, features))) return;
 
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     const stepsPayload = parseJsonPayload(req.body, "stepsJSON", res);
@@ -94,6 +97,7 @@ export default function bridgeRedirectRoute(app, config, lang, features) {
   app.post(`${baseEndpoint}/task/reset`, async function (req, res) {
     if (!(await hasPermission("zander.web.bridge", req, res, features))) return;
 
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     // The id is interpolated into a URL fetched with the internal key, so it
@@ -113,6 +117,7 @@ export default function bridgeRedirectRoute(app, config, lang, features) {
   app.post(`${baseEndpoint}/task/report`, async function (req, res) {
     if (!(await hasPermission("zander.web.bridge", req, res, features))) return;
 
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     const metadataPayload = parseJsonPayload(req.body, "metadataJSON", res);
@@ -137,6 +142,7 @@ export default function bridgeRedirectRoute(app, config, lang, features) {
   app.post(`${baseEndpoint}/queue/clear`, async function (req, res) {
     if (!(await hasPermission("zander.web.bridge", req, res, features))) return;
 
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     return forwardRequest(

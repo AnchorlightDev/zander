@@ -193,12 +193,19 @@ export default function discordPunishmentsApiRoute(app, config, db, features, la
     const reviewerNotes = optional(req.body, "reviewerNotes");
 
     try {
-      await reviewAppeal({
+      const reviewed = await reviewAppeal({
         appealId: parseInt(appealId, 10),
         status,
         reviewerDiscordUserId,
         reviewerNotes,
       });
+
+      if (!reviewed) {
+        return res.send({
+          success: false,
+          message: "That appeal does not exist or has already been reviewed.",
+        });
+      }
 
       return res.send({
         success: true,

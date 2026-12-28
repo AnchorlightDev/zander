@@ -74,6 +74,7 @@ export default function watchSiteRoutes(app, client, fetch, moment, config, db, 
   // JSON API: live content
   //
   app.get("/api/watch/live", async function (req, res) {
+    if (!features.watch) return res.callNotFound();
     try {
       const live = await getPublicLiveContent();
       return res.send({ success: true, data: live });
@@ -87,6 +88,7 @@ export default function watchSiteRoutes(app, client, fetch, moment, config, db, 
   // JSON API: video content
   //
   app.get("/api/watch/videos", async function (req, res) {
+    if (!features.watch) return res.callNotFound();
     try {
       const videos = await getPublicVideoContent(20);
       return res.send({ success: true, data: videos });
@@ -100,6 +102,7 @@ export default function watchSiteRoutes(app, client, fetch, moment, config, db, 
   // JSON API: combined feed
   //
   app.get("/api/watch", async function (req, res) {
+    if (!features.watch) return res.callNotFound();
     try {
       const [live, videos] = await Promise.all([
         getPublicLiveContent(),

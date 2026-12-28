@@ -26,6 +26,10 @@ const getMutedRoleId = () => config.discord?.roles?.muted;
  * leaving someone banned or muted forever with no record of it.
  */
 async function liftInDiscord(punishment) {
+  // A website punishment has nothing to lift in Discord (and no Discord id to
+  // lift it for). Without this, unban(null) threw and the row stayed active.
+  if (punishment.platform === "WEB" || !punishment.target_discord_user_id) return true;
+
   const GUILD_ID = getGuildId();
   const MUTED_ROLE_ID = getMutedRoleId();
   if (!client?.isReady?.() || !GUILD_ID) return false;

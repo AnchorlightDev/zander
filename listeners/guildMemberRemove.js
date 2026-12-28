@@ -19,6 +19,10 @@ export class GuildMemberRemoveListener extends Listener {
   }
 
   async run(member) {
+    // Only the configured guild is tracked.
+    const guildId = config.discord?.guildId;
+    if (guildId && member.guild?.id !== guildId) return;
+
     // guildMemberRemove fires for both kicks AND voluntary leaves.
     // We check the audit log to determine if this was a kick.
     // Without View Audit Log we cannot tell a kick from a voluntary leave.

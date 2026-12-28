@@ -26,7 +26,7 @@ import {
  * Returns `null` when the event must not be announced at all -- i.e. it is
  * private, or rank-locked with the public teaser switched off.
  */
-async function applyRankLock(event, siteBaseUrl = process.env.siteAddress) {
+export async function applyRankLock(event, siteBaseUrl = process.env.siteAddress) {
   // A channel has no single viewer to check ranks against, so the
   // least-privileged reader is the only safe assumption.
   const access = resolveEventAccess(event, []);
@@ -489,7 +489,7 @@ export async function editGuildScheduledEvent(event, guildId, guildEventId) {
           ? htmlToMarkdown(gated.event.description).slice(0, 1000)
           : gated.lock.body.slice(0, 1000))
       : gated.hidden
-        ? undefined
+        ? "" // undefined would leave the old text in place
         : event.description
           ? htmlToMarkdown(event.description).slice(0, 1000)
           : undefined,
@@ -501,7 +501,7 @@ export async function editGuildScheduledEvent(event, guildId, guildEventId) {
       : {
           entityType: GuildScheduledEventEntityType.External,
           entityMetadata: {
-            location: gated.lock
+            location: gated.lock || gated.hidden
               ? "Members only"
               : event.locationLabel || event.serverIp || "Online",
           },
@@ -551,6 +551,20 @@ export async function editGuildScheduledEvent(event, guildId, guildEventId) {
 export async function postCancellationDiscordMessage(event, channelId) {
   if (!client?.isReady?.()) throw new Error("Discord client not ready");
   if (!channelId) throw new Error("No channel ID provided");
+
+  // Only tell people about a cancellation if they were told about the event:
+  // an announcement went out, or it was published and publicly visible. A
+  // cancelled draft or private event must not surface in a public channel.
+  const wasAnnounced =
+    Boolean(event.discordMessageId) ||
+    (Boolean(event.publishedAt) && Boolean(await applyRankLock(event)));
+  if (!wasAnnounced) {
+    await logEventAudit(
+      event.eventId, null, "System", "discord_cancellation_skipped",
+      "Event was never publicly announced, so no cancellation notice was posted"
+    );
+    return;
+  }
 
   const channel = await client.channels.fetch(channelId);
   if (!channel?.isTextBased?.()) throw new Error(`Channel ${channelId} is not text-based`);

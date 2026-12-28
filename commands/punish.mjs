@@ -603,7 +603,7 @@ export class PunishCommand extends Command {
             opt.setName("user").setDescription("The user to warn.").setRequired(true)
           )
           .addStringOption((opt) =>
-            opt.setName("reason").setDescription("Reason for the warning.").setRequired(true)
+            opt.setName("reason").setDescription("Reason for the warning.").setRequired(true).setMaxLength(450)
           )
           .addStringOption((opt) =>
             opt.setName("evidence").setDescription("Evidence URL (optional).").setRequired(false)
@@ -620,7 +620,7 @@ export class PunishCommand extends Command {
             opt.setName("user").setDescription("The user to kick.").setRequired(true)
           )
           .addStringOption((opt) =>
-            opt.setName("reason").setDescription("Reason for the kick.").setRequired(true)
+            opt.setName("reason").setDescription("Reason for the kick.").setRequired(true).setMaxLength(450)
           )
           .addStringOption((opt) =>
             opt.setName("evidence").setDescription("Evidence URL (optional).").setRequired(false)
@@ -637,7 +637,7 @@ export class PunishCommand extends Command {
             opt.setName("user").setDescription("The user to temp-ban.").setRequired(true)
           )
           .addStringOption((opt) =>
-            opt.setName("reason").setDescription("Reason for the ban.").setRequired(true)
+            opt.setName("reason").setDescription("Reason for the ban.").setRequired(true).setMaxLength(450)
           )
           .addStringOption((opt) =>
             opt
@@ -660,7 +660,7 @@ export class PunishCommand extends Command {
             opt.setName("user").setDescription("The user to ban.").setRequired(true)
           )
           .addStringOption((opt) =>
-            opt.setName("reason").setDescription("Reason for the ban.").setRequired(true)
+            opt.setName("reason").setDescription("Reason for the ban.").setRequired(true).setMaxLength(450)
           )
           .addStringOption((opt) =>
             opt.setName("evidence").setDescription("Evidence URL (optional).").setRequired(false)
@@ -677,7 +677,7 @@ export class PunishCommand extends Command {
             opt.setName("user").setDescription("The user to mute.").setRequired(true)
           )
           .addStringOption((opt) =>
-            opt.setName("reason").setDescription("Reason for the mute.").setRequired(true)
+            opt.setName("reason").setDescription("Reason for the mute.").setRequired(true).setMaxLength(450)
           )
           .addStringOption((opt) =>
             opt
@@ -700,7 +700,7 @@ export class PunishCommand extends Command {
             opt.setName("user").setDescription("The user to mute.").setRequired(true)
           )
           .addStringOption((opt) =>
-            opt.setName("reason").setDescription("Reason for the mute.").setRequired(true)
+            opt.setName("reason").setDescription("Reason for the mute.").setRequired(true).setMaxLength(450)
           )
           .addStringOption((opt) =>
             opt.setName("evidence").setDescription("Evidence URL (optional).").setRequired(false)
@@ -717,7 +717,7 @@ export class PunishCommand extends Command {
             opt.setName("user").setDescription("The user to unban.").setRequired(true)
           )
           .addStringOption((opt) =>
-            opt.setName("reason").setDescription("Reason for unbanning.").setRequired(true)
+            opt.setName("reason").setDescription("Reason for unbanning.").setRequired(true).setMaxLength(450)
           )
       )
       .addSubcommand((sub) =>
@@ -728,7 +728,7 @@ export class PunishCommand extends Command {
             opt.setName("user").setDescription("The user to unmute.").setRequired(true)
           )
           .addStringOption((opt) =>
-            opt.setName("reason").setDescription("Reason for unmuting.").setRequired(true)
+            opt.setName("reason").setDescription("Reason for unmuting.").setRequired(true).setMaxLength(450)
           )
       )
       .addSubcommand((sub) =>
@@ -803,27 +803,36 @@ export class PunishCommand extends Command {
       });
     }
 
-    switch (subcommand) {
-      case "warn":
-        return this.handleWarn(interaction, linkedAccount);
-      case "kick":
-        return this.handleKick(interaction, linkedAccount);
-      case "tempban":
-        return this.handleTempBan(interaction, linkedAccount);
-      case "ban":
-        return this.handlePermBan(interaction, linkedAccount);
-      case "tempmute":
-        return this.handleTempMute(interaction, linkedAccount);
-      case "mute":
-        return this.handlePermMute(interaction, linkedAccount);
-      case "unban":
-        return this.handleUnban(interaction, linkedAccount);
-      case "unmute":
-        return this.handleUnmute(interaction, linkedAccount);
-      case "history":
-        return this.handleHistory(interaction);
-      default:
-        return interaction.editReply({ content: "Unknown subcommand." });
+    try {
+      switch (subcommand) {
+        case "warn":
+          return await this.handleWarn(interaction, linkedAccount);
+        case "kick":
+          return await this.handleKick(interaction, linkedAccount);
+        case "tempban":
+          return await this.handleTempBan(interaction, linkedAccount);
+        case "ban":
+          return await this.handlePermBan(interaction, linkedAccount);
+        case "tempmute":
+          return await this.handleTempMute(interaction, linkedAccount);
+        case "mute":
+          return await this.handlePermMute(interaction, linkedAccount);
+        case "unban":
+          return await this.handleUnban(interaction, linkedAccount);
+        case "unmute":
+          return await this.handleUnmute(interaction, linkedAccount);
+        case "history":
+          return await this.handleHistory(interaction);
+        default:
+          return interaction.editReply({ content: "Unknown subcommand." });
+      }
+    } catch (error) {
+      // A failed member lookup must stop the command: carrying on would skip
+      // the hierarchy check, or lift a mute record while the role stays.
+      if (error?.memberLookupFailed) {
+        return interaction.editReply({ content: "Could not look up that member. Please try again." });
+      }
+      throw error;
     }
   }
 
@@ -1387,6 +1396,9 @@ export class PunishCommand extends Command {
 
   async handleUnban(interaction, actorLinked) {
     const targetUser = interaction.options.getUser("user");
+    if (targetUser.id === interaction.user.id) {
+      return interaction.editReply({ content: "You cannot lift your own punishment." });
+    }
     const reason = interaction.options.getString("reason");
     const targetLinked = await new UserGetter().byDiscordId(targetUser.id);
 
@@ -1465,6 +1477,9 @@ export class PunishCommand extends Command {
 
   async handleUnmute(interaction, actorLinked) {
     const targetUser = interaction.options.getUser("user");
+    if (targetUser.id === interaction.user.id) {
+      return interaction.editReply({ content: "You cannot lift your own punishment." });
+    }
     const reason = interaction.options.getString("reason");
     const targetLinked = await new UserGetter().byDiscordId(targetUser.id);
 
@@ -1722,8 +1737,11 @@ export class PunishCommand extends Command {
   async fetchGuildMember(interaction, userId) {
     try {
       return await interaction.guild.members.fetch(userId);
-    } catch {
-      return null;
+    } catch (error) {
+      // 10007 Unknown Member / 10013 Unknown User: not in the server.
+      if (error?.code === 10007 || error?.code === 10013) return null;
+      console.error("Failed to look up guild member:", error?.message || error);
+      throw Object.assign(new Error("Member lookup failed"), { memberLookupFailed: true });
     }
   }
 

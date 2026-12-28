@@ -39,14 +39,17 @@ import { hasPermission } from "../lib/discord/permissions.mjs";
 import { UserGetter, getUserPermissions } from "../controllers/userController.js";
 
 const MANAGE_PARTICIPANTS_NODE = "zander.web.tickets.manageparticipants";
+const ESCALATE_NODE = "zander.web.ticket.escalate";
 
-async function callerHasManageParticipants(discordUserId) {
+async function callerHasNode(discordUserId, node) {
   const userGetter = new UserGetter();
   const linked = await userGetter.byDiscordId(discordUserId);
   if (!linked) return false;
   const perms = await getUserPermissions(linked);
-  return hasPermission(perms, MANAGE_PARTICIPANTS_NODE);
+  return hasPermission(perms, node);
 }
+
+const callerHasManageParticipants = (discordUserId) => callerHasNode(discordUserId, MANAGE_PARTICIPANTS_NODE);
 
 export class SupportCommand extends Command {
   constructor(context, options) {
@@ -531,6 +534,17 @@ export class SupportCommand extends Command {
       if (!hasPermission) {
         return interaction.editReply({
           content: "You need support staff permissions to update ticket status.",
+        });
+      }
+
+      // Escalating limits who may reply, so the website asks for the escalate
+      // node on top of staff access. Ask for the same here.
+      if (
+        (state === "escalated" || state === "deescalated") &&
+        !(await callerHasNode(interaction.user.id, ESCALATE_NODE))
+      ) {
+        return interaction.editReply({
+          content: "You need the ticket escalation permission to escalate or deescalate a ticket.",
         });
       }
 

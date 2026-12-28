@@ -44,14 +44,21 @@ function runQuery(sql, params = []) {
  * Build the shared WHERE predicates + params for both the list and count
  * queries, from dashboard filter/search params.
  */
-function buildUserFilters({ search, platform, accountState, emailStatus, discordStatus, disabledStatus } = {}) {
+export function buildUserFilters({ search, searchEmail = false, platform, accountState, emailStatus, discordStatus, disabledStatus } = {}) {
   const clauses = [];
   const params = [];
 
   const trimmedSearch = search ? String(search).trim() : "";
   if (trimmedSearch) {
-    clauses.push(`(username LIKE ? OR uuid = ? OR email LIKE ? OR discordId = ?)`);
-    params.push(`%${trimmedSearch}%`, trimmedSearch, `%${trimmedSearch}%`, trimmedSearch);
+    // Matching on email tells the searcher which account an address belongs
+    // to, so it is only done for staff allowed to see emails.
+    if (searchEmail) {
+      clauses.push(`(username LIKE ? OR uuid = ? OR email LIKE ? OR discordId = ?)`);
+      params.push(`%${trimmedSearch}%`, trimmedSearch, `%${trimmedSearch}%`, trimmedSearch);
+    } else {
+      clauses.push(`(username LIKE ? OR uuid = ? OR discordId = ?)`);
+      params.push(`%${trimmedSearch}%`, trimmedSearch, trimmedSearch);
+    }
   }
 
   if (platform === "JAVA") {
@@ -101,6 +108,7 @@ export async function getUsersList({
   page = 1,
   limit = 25,
   search,
+  searchEmail = false,
   platform,
   accountState,
   emailStatus,
@@ -113,6 +121,7 @@ export async function getUsersList({
 
   const { whereSql, params } = buildUserFilters({
     search,
+    searchEmail,
     platform,
     accountState,
     emailStatus,

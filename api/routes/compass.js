@@ -15,6 +15,7 @@
  */
 
 import { UserGetter } from "../../controllers/userController.js";
+import { webLoginBlockReason } from "../../controllers/userAccountState.js";
 import db, { luckpermsDb } from "../../controllers/databaseController.js";
 import { getEffectiveGroups, isStaff } from "../../lib/permissions/effectiveGroups.mjs";
 import { staffGroups } from "../../lib/oidc/accounts.mjs";
@@ -35,7 +36,9 @@ export default function compassApiRoute(app, config, db, features, lang) {
 
     try {
       const user = await new UserGetter().byDiscordId(discordId);
-      if (!user) {
+      // A disabled or placeholder account cannot sign in to Compass on the
+      // web, so it must not be reported as staff to the Compass bot either.
+      if (!user || webLoginBlockReason(user)) {
         return res.status(404).send({ success: false, message: "No linked CFC account." });
       }
 

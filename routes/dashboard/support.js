@@ -543,7 +543,11 @@ export default function supportDashboardRoutes(
       );
       if (hasCategoryAccess !== true) return hasCategoryAccess;
 
-      const newStatus = req.body.status;
+      const newStatus = String(req.body?.status || "");
+      if (!["open", "closed", "pending", "in-progress"].includes(newStatus)) {
+        setBannerCookie("danger", "That is not a valid ticket status.", res);
+        return res.redirect(`/support/ticket/${ticket.ticketId}`);
+      }
       await updateTicketStatus(ticket.ticketId, newStatus);
       await notifyTicketStatusChange(ticket.ticketId, newStatus, {
         userId: req.session.user.userId,

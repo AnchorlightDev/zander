@@ -14,6 +14,9 @@ export default function reportRedirectRoute(app, config, lang, features) {
     }
     req.body = req.body || {};
     req.body.reporterUser = req.session.user.username;
+    // This is the website's form. Left to the browser, any other platform
+    // skipped the check that the reported player exists.
+    req.body.reportPlatform = "WEB";
 
     await postAPIRequest(
       `${process.env.siteAddress}/api/report/create`,

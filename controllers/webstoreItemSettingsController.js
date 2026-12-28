@@ -14,7 +14,7 @@
  * Raw SQL through the mysql2 pool, matching the controllers either side of it.
  */
 
-import db from "./databaseController.js";
+import db, { withPoolTransaction } from "./databaseController.js";
 
 function query(sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -185,15 +185,19 @@ export async function getItemRankAccess(stripePriceId) {
 export async function setItemRankAccess(stripePriceId, rankSlugs) {
   const slugs = normaliseRankSlugs(rankSlugs);
   const pid = String(stripePriceId);
-  await query(`DELETE FROM webstoreItemRankAccess WHERE stripePriceId = ?`, [pid]);
-  if (slugs.length > 0) {
-    const placeholders = slugs.map(() => "(?, ?)").join(", ");
-    const params = slugs.flatMap((slug) => [pid, slug]);
-    await query(
-      `INSERT INTO webstoreItemRankAccess (stripePriceId, rankSlug) VALUES ${placeholders}`,
-      params
-    );
-  }
+  // One transaction: if the insert failed after the delete had gone through,
+  // the item was left open to every rank.
+  await withPoolTransaction(async (q) => {
+    await q(`DELETE FROM webstoreItemRankAccess WHERE stripePriceId = ?`, [pid]);
+    if (slugs.length > 0) {
+      const placeholders = slugs.map(() => "(?, ?)").join(", ");
+      const params = slugs.flatMap((slug) => [pid, slug]);
+      await q(
+        `INSERT INTO webstoreItemRankAccess (stripePriceId, rankSlug) VALUES ${placeholders}`,
+        params
+      );
+    }
+  });
 }
 
 /**

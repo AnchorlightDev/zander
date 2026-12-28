@@ -22,7 +22,7 @@ const ctx = {
   user: {
     userId: 1,
     username: "tester",
-    permissions: ["zander.web.events.edit"],
+    permissions: ["zander.web.events.edit", "zander.web.announcements", "zander.web.dashboard"],
   },
 };
 

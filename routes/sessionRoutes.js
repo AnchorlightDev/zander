@@ -153,7 +153,12 @@ export default function sessionSiteRoute(
       logRouteError("session regenerate on login", error);
     }
 
-    const userPermissionData = await getUserPermissions(userLoginData);
+    const lookedUpPermissions = await getUserPermissions(userLoginData);
+    // LuckPerms could not be read in full: the list may be missing the denials
+    // that take nodes away, so none of it is kept. permissionsRefreshedAt is
+    // left at 0 below so the next request reads it again.
+    const lookupFailed = Boolean(lookedUpPermissions?.lookupFailed);
+    const userPermissionData = lookupFailed ? Object.assign([], { userRanks: [] }) : lookedUpPermissions;
     // userPermissionData.userRanks is an array of rank slug strings e.g. ["admin","member"]
     const rankSlugs = userPermissionData.userRanks || [];
 
@@ -175,7 +180,7 @@ export default function sessionSiteRoute(
       uuid: userLoginData.uuid,
       ranks: userRanks,
       permissions: userPermissionData,
-      permissionsRefreshedAt: Date.now(),
+      permissionsRefreshedAt: lookupFailed ? 0 : Date.now(),
       isStaff,
       ...(withoutSecondStep ? { withoutSecondStep: true } : {}),
     };
@@ -248,6 +253,19 @@ export default function sessionSiteRoute(
     if (!raw) return null;
     const unsigned = req.unsignCookie(raw);
     return unsigned.valid && /^\d{15,22}$/.test(unsigned.value) ? unsigned.value : null;
+  }
+
+  /**
+   * Whether the sign-up held in this session is still the one on the account.
+   * Until the email is verified, anyone may send /register again for the same
+   * player and replace the email and password. The first person's code must
+   * not then verify the second person's details.
+   */
+  async function registrationIsCurrent(pendingRegistration) {
+    const row = await new UserGetter().byUserId(pendingRegistration.userId);
+    if (!row) return false;
+    if (normaliseEmail(row.email) !== normaliseEmail(pendingRegistration.email)) return false;
+    return !pendingRegistration.passwordHash || row.password_hash === pendingRegistration.passwordHash;
   }
 
   async function sendRegistrationVerificationCode(userId, username, email) {
@@ -382,6 +400,7 @@ export default function sessionSiteRoute(
           userId: user.userId,
           username: user.username,
           email: user.email,
+          passwordHash: user.password_hash,
           stage: "EMAIL",
         };
         // The original code may well have expired by now and there was no way
@@ -795,6 +814,35 @@ export default function sessionSiteRoute(
     }
   });
 
+  /**
+   * Check a reset code in a browser that did not ask for it, which is how a
+   * code sent by staff (api/routes/adminUsers.js) arrives. The email links to
+   * /forgot-password/verify, and without this the only way on was to ask for a
+   * second code, which deletes the first. Every refusal reads the same, so
+   * this does not say whether an account exists or has a code waiting.
+   */
+  async function verifyResetCodeFor(identifier, req, res) {
+    const code = typeof req.body.code === "string" ? req.body.code.trim() : "";
+    try {
+      const user = code ? await new UserGetter().byUsernameOrEmail(identifier) : null;
+      if (isPublicPasswordResetEligible(user) && (await verifyPasswordResetCode(user.userId, code)).valid) {
+        req.session.passwordReset = {
+          userId: user.userId,
+          username: user.username,
+          email: user.email,
+          stage: "RESET",
+        };
+        setBannerCookie("success", "Code verified! You can now choose a new password.", res);
+        return res.redirect(`/forgot-password/reset`);
+      }
+      setBannerCookie("danger", "We couldn't verify that code.", res);
+    } catch (error) {
+      logRouteError("verify password reset code", error);
+      setBannerCookie("danger", "We couldn't verify that code right now. Please try again soon.", res);
+    }
+    return res.redirect(`/forgot-password/verify`);
+  }
+
   app.get("/forgot-password/verify", async function (req, res) {
     if (!checkRateLimit(req, res, { windowMs: 15 * 60_000, max: 10 })) return;
 
@@ -803,12 +851,13 @@ export default function sessionSiteRoute(
 
     const passwordReset = req.session.passwordReset;
 
-    if (!passwordReset || passwordReset.stage !== "CODE") {
-      return res.redirect(`/forgot-password`);
-    }
+    // No reset was started in this browser: the code may be one that staff
+    // sent, so the page also asks whose account it is for.
+    const needsIdentifier = !passwordReset || passwordReset.stage !== "CODE";
 
     res.header("content-type", "text/html; charset=utf-8").send(
       await app.view("session/forgotPasswordVerify", {
+      needsIdentifier,
       pageTitle: `Verify Reset Code`,
       config: config,
       req: req,
@@ -832,6 +881,9 @@ export default function sessionSiteRoute(
     const passwordReset = req.session.passwordReset;
 
     if (!passwordReset || passwordReset.stage !== "CODE") {
+      const identifier = typeof req.body.identifier === "string" ? req.body.identifier.trim() : "";
+      if (identifier) return verifyResetCodeFor(identifier, req, res);
+
       setBannerCookie(
         "danger",
         "Your reset request could not be found. Please start again.",
@@ -1201,6 +1253,7 @@ export default function sessionSiteRoute(
         userId,
         username,
         email,
+        passwordHash,
         stage: "EMAIL",
       };
 
@@ -1267,6 +1320,12 @@ export default function sessionSiteRoute(
     }
 
     try {
+      if (!(await registrationIsCurrent(pendingRegistration))) {
+        delete req.session.pendingRegistration;
+        setBannerCookie("danger", "Your sign-up details were changed. Please start again.", res);
+        return res.redirect(`/register`);
+      }
+
       const verificationResult = await verifyEmailCode(pendingRegistration.userId, code);
 
       if (!verificationResult.valid) {

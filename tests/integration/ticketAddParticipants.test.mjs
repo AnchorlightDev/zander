@@ -4,16 +4,21 @@ const c = vi.hoisted(() => ({
   ticket: { ticketId: 5, userId: 1, categoryId: 2, title: "Inventory Glitch" },
   addUser: vi.fn(),
   addGroup: vi.fn(),
+  removeUser: vi.fn(),
+  setStatus: vi.fn(),
+  create: vi.fn(async () => ({ ticketId: 11, channel: null })),
+  categoryPermissions: vi.fn(async () => []),
+  categoryName: vi.fn(async () => "Gameplay Issues"),
   view: vi.fn(async () => "html"),
 }));
 
 vi.mock("../../controllers/supportTicketController.js", async () => {
   const names = [
-    "getSupportCategories", "createSupportTicket", "createSupportTicketMessage", "getTicketsAccessibleByUser",
-    "getTicketMessages", "removeTicketUserParticipant", "removeTicketGroupParticipant",
+    "getSupportCategories", "createSupportTicketMessage", "getTicketsAccessibleByUser",
+    "getTicketMessages", "removeTicketGroupParticipant",
     "applyTicketParticipantPermissions", "removeTicketParticipantPermissions", "syncParticipantsForMessage",
-    "updateTicketStatus", "deleteTicketChannel", "recreateTicketChannel", "getCategoryName",
-    "getCategoryPermissions", "setTicketLockState", "setTicketEscalationState", "searchUsersByUsername",
+    "deleteTicketChannel", "recreateTicketChannel",
+    "setTicketLockState", "setTicketEscalationState", "searchUsersByUsername",
     "updateTicketCategory", "ensureUncategorisedCategory",
   ];
   return {
@@ -26,10 +31,17 @@ vi.mock("../../controllers/supportTicketController.js", async () => {
     findUserByIdentifier: async () => ({ userId: 9, username: "Target" }),
     addTicketUserParticipant: c.addUser,
     addTicketGroupParticipant: c.addGroup,
+    removeTicketUserParticipant: c.removeUser,
+    updateTicketStatus: c.setStatus,
+    createSupportTicket: c.create,
+    getCategoryPermissions: c.categoryPermissions,
+    getCategoryName: c.categoryName,
   };
 });
 vi.mock("../../controllers/announcementController.js", () => ({ getWebAnnouncement: async () => null }));
 vi.mock("../../services/profileService.js", () => ({ getUserPunishments: vi.fn() }));
+vi.mock("../../lib/rateLimiter.mjs", () => ({ checkRateLimit: () => true }));
+vi.mock("../../lib/userRateLimit.mjs", () => ({ allowUserAction: () => true }));
 vi.mock("../../api/common.js", () => ({
   isFeatureWebRouteEnabled: async () => true,
   getGlobalImage: async () => null,
@@ -103,5 +115,46 @@ describe("adding people to a ticket", () => {
     expect(await flags(member(1))).toEqual({ canManageParticipants: false, canLeaveTicket: false });
     expect(await flags(member(3))).toEqual({ canManageParticipants: false, canLeaveTicket: true });
     expect(await flags(staff)).toEqual({ canManageParticipants: true, canLeaveTicket: false });
+  });
+});
+
+describe("removing people from a ticket", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const remove = (user, removeUserId) => call("POST /support/ticket/:id/remove-user", user, { removeUserId: String(removeUserId) });
+
+  it("lets a participant leave", async () => {
+    await remove(member(3), 3);
+    expect(c.removeUser).toHaveBeenCalledWith(5, 3);
+  });
+
+  it("does nothing when the person is not on the ticket", async () => {
+    // Has access through the "helper" group only, so there is no row to remove.
+    await remove(member(4, { ranks: [{ rankSlug: "helper" }] }), 4);
+    await remove(staff, 99);
+    expect(c.removeUser).not.toHaveBeenCalled();
+  });
+
+  it("stops a participant removing someone else", async () => {
+    await remove(member(1), 3);
+    expect(c.removeUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("ticket form input", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("creates the ticket with the parsed category number, not the raw form value", async () => {
+    await call("POST /support/create", member(1), { title: "Help", message: "Lost my items", category: "2abc" });
+    expect(c.create).toHaveBeenCalledTimes(1);
+    expect(c.create.mock.calls[0][2]).toBe(2);
+    expect(c.categoryPermissions).toHaveBeenCalledWith(2);
+    expect(c.categoryName).toHaveBeenCalledWith(2);
+  });
+
+  it("answers a status change with no form body instead of crashing", async () => {
+    const res = await call("POST /support/ticket/:id/status", member(1), null);
+    expect(c.setStatus).not.toHaveBeenCalled();
+    expect(c.view).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledWith("/support/ticket/5");
   });
 });

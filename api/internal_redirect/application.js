@@ -12,6 +12,7 @@ export default function applicationRedirectRoute(app, config, lang, features) {
     if (!(await hasPermission("zander.web.application", req, res, features))) return;
 
     // Add userId to req.body
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     await postAPIRequest(
@@ -31,6 +32,7 @@ export default function applicationRedirectRoute(app, config, lang, features) {
     if (!(await hasPermission("zander.web.application", req, res, features))) return;
 
     // Add userId to req.body
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     await postAPIRequest(
@@ -50,6 +52,7 @@ export default function applicationRedirectRoute(app, config, lang, features) {
     if (!(await hasPermission("zander.web.application", req, res, features))) return;
 
     // Add userId to req.body
+    req.body = req.body || {};
     req.body.actioningUser = req.session.user.userId;
 
     await postAPIRequest(

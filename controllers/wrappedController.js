@@ -330,11 +330,19 @@ export async function readLeaderboardCache(periodYear, maxAgeMs = 6 * 60 * 60 * 
   };
 }
 
-export async function writeLeaderboardCache(periodYear, data) {
+/**
+ * Save the leaderboard cache. `keepComputedAt` leaves the row's age alone, for
+ * writes that only add to an existing cache (a block board) and so must not
+ * push back its expiry.
+ */
+export async function writeLeaderboardCache(periodYear, data, { keepComputedAt = false } = {}) {
+  const onDuplicate = keepComputedAt
+    ? "data = VALUES(data)"
+    : "data = VALUES(data), computedAt = NOW()";
   await q(
     `INSERT INTO wrappedLeaderboardCache (periodYear, data)
        VALUES (?, ?)
-     ON DUPLICATE KEY UPDATE data = VALUES(data), computedAt = NOW()`,
+     ON DUPLICATE KEY UPDATE ${onDuplicate}`,
     [periodYear, JSON.stringify(data)]
   );
 }

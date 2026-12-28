@@ -28,6 +28,7 @@ function getUsersForRanks(rankSlugs) {
       LEFT JOIN luckperms_players lp ON lup.uuid = lp.uuid
       WHERE lup.permission IN (${placeholders})
         AND lup.value = 1
+        AND (lup.expiry IS NULL OR lup.expiry = 0 OR lup.expiry > UNIX_TIMESTAMP())
       ORDER BY lp.username ASC`,
       permissions,
       (err, results) => {

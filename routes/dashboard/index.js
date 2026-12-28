@@ -49,11 +49,12 @@ export default function dashboardSiteRoutes(
 
   // A refresh that missed its deadline keeps running here, and the next
   // request from the same person picks up the result.
-  const pendingRefreshes = new Map(); // userId -> { promise, result }
+  const pendingRefreshes = new Map(); // userId -> { promise, result, startedAt }
 
   /**
-   * Fresh permissions from LuckPerms, or null when they are not ready within
-   * the deadline. LuckPerms is a separate database; a slow or stalled
+   * Fresh permissions from LuckPerms as `{ permissions, startedAt }`, or null
+   * when they are not ready within the deadline. `startedAt` is when the fetch
+   * began: the answer is only that fresh, however late it is picked up. LuckPerms is a separate database; a slow or stalled
    * connection to it must never hold a page (that showed as a white page on
    * the first dashboard load until a refresh).
    */
@@ -62,10 +63,14 @@ export default function dashboardSiteRoutes(
     let entry = pendingRefreshes.get(key);
     if (entry?.result) {
       pendingRefreshes.delete(key);
-      return entry.result;
+      // A late answer left over from long ago is thrown away and fetched again.
+      if ((Date.now() - entry.startedAt) <= PERMISSION_REFRESH_INTERVAL_MS) {
+        return { permissions: entry.result, startedAt: entry.startedAt };
+      }
+      entry = undefined;
     }
     if (!entry) {
-      entry = {};
+      entry = { startedAt: Date.now() };
       entry.promise = getUserPermissions({ userId: user.userId, username: user.username, uuid: user.uuid })
         .then((permissions) => { entry.result = permissions; return permissions; })
         .catch((error) => {
@@ -82,7 +87,7 @@ export default function dashboardSiteRoutes(
     clearTimeout(timer);
     if (permissions) {
       pendingRefreshes.delete(key);
-      return permissions;
+      return { permissions, startedAt: entry.startedAt };
     }
     console.warn(`[PERMISSIONS] Permission refresh for user ${key} is slow; serving the page with current permissions.`);
     return null;
@@ -110,8 +115,12 @@ export default function dashboardSiteRoutes(
       return;
     }
 
-    const refreshedPermissions = await refreshWithinDeadline(req.session.user);
-    if (!refreshedPermissions) return; // still loading: keep the current permissions for this page
+    const refreshed = await refreshWithinDeadline(req.session.user);
+    if (!refreshed) return; // still loading: keep the current permissions for this page
+    const refreshedPermissions = refreshed.permissions;
+    // LuckPerms could not be read in full: keep what the session has rather
+    // than replace it with a partial list.
+    if (refreshedPermissions?.lookupFailed) return;
     const rankSlugs = refreshedPermissions.userRanks || [];
 
     // Signed in as a player with only a password, and has since become staff:
@@ -125,7 +134,9 @@ export default function dashboardSiteRoutes(
     req.session.user.permissions = refreshedPermissions;
     req.session.user.ranks = rankSlugs.map((rankSlug) => ({ rankSlug }));
     req.session.user.isStaff = hasStaffFlag(refreshedPermissions);
-    req.session.user.permissionsRefreshedAt = Date.now();
+    // Stamp the time the fetch began, so a rank change made while it was
+    // running (or waiting to be picked up) still triggers another refresh.
+    req.session.user.permissionsRefreshedAt = refreshed.startedAt;
   }
 
   /**

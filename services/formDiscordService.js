@@ -20,9 +20,16 @@ const STATUS_COLOURS = {
   denied: 0xed4245,
 };
 
+// Discord rejects a whole message when its embed text passes 6000 characters
+// in total (title, description, footer, author, and every field name and
+// value). Stop a little short of that.
+const EMBED_TOTAL_BUDGET = 5800;
+
 /**
  * Discord embeds cap at 25 fields and 1024 characters per field value, so long
- * paragraph answers are truncated rather than rejected by the API.
+ * paragraph answers are truncated rather than rejected by the API. The embed
+ * as a whole is capped too: once the answers would pass the total limit, the
+ * last one is shortened and the rest are left for the dashboard.
  */
 export function buildSubmissionEmbed({ form, fields, answers, submissionId, submitter }) {
   const embed = new EmbedBuilder()
@@ -38,13 +45,34 @@ export function buildSubmissionEmbed({ form, fields, answers, submissionId, subm
   // Section breaks are page furniture on the public form; they have no answer,
   // so they are not rows in the review embed either.
   const answerable = fields.filter((field) => !isDisplayType(field.fieldType));
-  const shown = answerable.slice(0, 25);
+  const candidates = answerable.slice(0, 25);
   let previewImage = null;
 
-  for (const field of shown) {
+  const restNote = (count) =>
+    `Showing the first ${count} of ${answerable.length} answers - open the dashboard for the rest.`;
+  // Reserve room for the fixed parts, and for the "rest" note at its longest.
+  let budget =
+    EMBED_TOTAL_BUDGET -
+    `New submission: ${form.name}`.length -
+    `Submission #${submissionId}`.length -
+    (submitter ? String(submitter).length : 0) -
+    restNote(answerable.length).length;
+  let shownCount = 0;
+
+  for (const field of candidates) {
+    const name = String(field.label).slice(0, 256);
     let text = formatAnswer(field, answers[field.fieldKey]) || "*(blank)*";
     if (text.length > 1024) text = `${text.slice(0, 1021)}...`;
-    embed.addFields({ name: String(field.label).slice(0, 256), value: text });
+
+    // Out of room: shorten this answer to what is left, or stop before it.
+    const room = budget - name.length;
+    if (text.length > room) {
+      if (room < 20) break;
+      text = `${text.slice(0, room - 3)}...`;
+    }
+    budget -= name.length + text.length;
+    embed.addFields({ name, value: text });
+    shownCount += 1;
 
     // An embed has room for exactly one image, so the first uploaded image
     // on the form gets it; the rest stay as the links formatAnswer produced.
@@ -55,10 +83,8 @@ export function buildSubmissionEmbed({ form, fields, answers, submissionId, subm
 
   if (previewImage) embed.setImage(previewImage);
 
-  if (answerable.length > shown.length) {
-    embed.setDescription(
-      `Showing the first ${shown.length} of ${answerable.length} answers - open the dashboard for the rest.`
-    );
+  if (answerable.length > shownCount) {
+    embed.setDescription(restNote(shownCount));
   }
 
   return embed;

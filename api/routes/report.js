@@ -25,6 +25,9 @@ export function fitEmbedText(value, max = EMBED_FIELD_MAX_LENGTH) {
   return text.slice(0, max - note.length) + note;
 }
 
+/** Matches reports.reportedUser VARCHAR(30), see prisma/schema.prisma. */
+export const REPORTED_USER_MAX_LENGTH = 30;
+
 /** Matches reports.reportReason VARCHAR(100) — see prisma/schema.prisma. */
 export const REPORT_REASON_MAX_LENGTH = 100;
 
@@ -136,6 +139,10 @@ export default function reportApiRoute(app, config, db, features, lang) {
 
     const checked = checkReportedUsername(rawReportedUser, reportPlatform);
     if (!checked.ok) return reject(checked.message);
+    // A Discord name can be 32 characters; the column holds 30.
+    if (checked.username.length > REPORTED_USER_MAX_LENGTH) {
+      return reject("That username is too long.");
+    }
     if (isSelfReport(reporterUser, checked.username)) {
       return reject("You cannot report yourself.");
     }

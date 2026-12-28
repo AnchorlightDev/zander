@@ -59,6 +59,7 @@ import {
   isPhysicalItem,
   getCommandsByPriceId,
   getPurchaseById,
+  getPurchaseByPrintifyOrderId,
   getPurchaseByPaymentIntentId,
   getPurchaseBySessionId,
   getRecordedRefundCentsForCharge,
@@ -92,6 +93,7 @@ import {
   MAX_FAILED_PAYMENTS,
 } from "../../lib/webstore/failedPayments.mjs";
 import { sendMail } from "../../controllers/emailController.js";
+import { getOrder as getPrintifyOrder } from "../../lib/printify/client.mjs";
 import { UserGetter } from "../../controllers/userController.js";
 
 // ---------------------------------------------------------------------------
@@ -275,8 +277,10 @@ export function printifyWebhookRoute(app, config) {
       }
       return res.send({ success: true });
     } catch (err) {
+      // A 500 has Printify send the event again, so a brief fault on our side
+      // or theirs does not lose the customer's shipping email.
       console.error("[webstore] Printify webhook error:", err.message);
-      return res.send({ success: true });
+      return res.status(500).send({ success: false });
     }
   });
 }
@@ -419,35 +423,56 @@ async function sendOrderConfirmationEmail(purchase, config, { stripeSession } = 
 // Printify webhook handler
 // ---------------------------------------------------------------------------
 
+// "order:shipment:created" is Printify's topic. The second name is what this
+// handler first listened for, kept in case a webhook was registered under it.
+const PRINTIFY_SHIPPING_TOPICS = new Set(["order:shipment:created", "order:shipping-update"]);
+
 async function handlePrintifyEvent(payload, config) {
   if (!payload || !payload.type) return;
 
   console.log(`[webstore] Printify webhook: ${payload.type}`);
 
-  if (payload.type !== "order:shipping-update") return;
+  if (!PRINTIFY_SHIPPING_TOPICS.has(payload.type)) return;
 
-  const resource = payload.resource || {};
-  const externalId = resource.external_id || "";
-  const purchaseId = externalId.startsWith("zander-")
-    ? Number(externalId.slice("zander-".length))
-    : null;
+  // Printify sends resource.id (its order id). external_id is kept as a
+  // fallback for the older payload shape this handler was first written for.
+  const resource = payload.resource && typeof payload.resource === "object" ? payload.resource : {};
+  const orderId = ["string", "number"].includes(typeof resource.id) ? String(resource.id) : "";
+  const externalId = typeof resource.external_id === "string" ? resource.external_id : "";
 
-  if (!purchaseId) {
-    console.log(`[webstore] Printify shipping update for unknown external_id: ${externalId}`);
-    return;
+  let purchase = orderId ? await getPurchaseByPrintifyOrderId(orderId) : null;
+  if (!purchase && /^zander-\d+$/.test(externalId)) {
+    purchase = await getPurchaseById(Number(externalId.slice("zander-".length)));
   }
-
-  const purchase = await getPurchaseById(purchaseId);
   if (!purchase) {
-    console.log(`[webstore] Printify shipping update: purchase ${purchaseId} not found`);
+    console.log("[webstore] Printify shipping update matches no purchase");
     return;
   }
+  const purchaseId = purchase.purchaseId;
 
-  const shipments = resource.shipments || [];
-  const shipment = shipments[0] || {};
-  const trackingNumber = shipment.tracking_number || null;
-  const trackingUrl = shipment.tracking_url || null;
-  const carrier = shipment.carrier || null;
+  // This endpoint is public and its requests are not signed, so the payload is
+  // only a prompt to look. It must name a physical order we placed and paid
+  // for, and the shipment details come from Printify's API, never the request.
+  if (
+    purchase.fulfillmentType !== "printify" ||
+    !purchase.printifyOrderId ||
+    !["paid", "fulfilled"].includes(purchase.status)
+  ) {
+    console.log(`[webstore] Printify shipping update ignored for purchase ${purchaseId}`);
+    return;
+  }
+  // Already handled: a repeat must not email the customer again.
+  if (purchase.printifyStatus === "shipped") return;
+
+  const order = await getPrintifyOrder(purchase.printifyOrderId);
+  const shipment = Array.isArray(order?.shipments) ? order.shipments[0] : null;
+  if (!shipment) {
+    console.log(`[webstore] Printify reports no shipment yet for purchase ${purchaseId}`);
+    return;
+  }
+  const trackingNumber = shipment.number ? String(shipment.number) : null;
+  const trackingUrl = /^https?:\/\//i.test(String(shipment.url || "")) ? String(shipment.url) : null;
+  const carrier = shipment.carrier ? String(shipment.carrier) : null;
 
   await updatePurchasePrintify({
     purchaseId,
@@ -534,8 +559,15 @@ async function handleCheckoutCompleted(event, config) {
     return;
   }
 
-  // For non-subscription payments, confirm payment_status is 'paid'
-  if (purchase.purchaseType === "one_time" && session.payment_status !== "paid") {
+  // Nothing is granted until the money is in. A delayed method (bank debit)
+  // completes checkout as 'unpaid', for a subscription as much as a one-time
+  // purchase; async_payment_succeeded then runs this again. A one-time
+  // purchase must be 'paid'; a subscription may also need no payment today
+  // (a free trial).
+  const paymentSettled =
+    session.payment_status === "paid" ||
+    (purchase.purchaseType === "subscription" && session.payment_status === "no_payment_required");
+  if (!paymentSettled) {
     await recordWebhookEvent({
       stripeEventId: event.id,
       purchaseId: purchase.purchaseId,
@@ -549,7 +581,13 @@ async function handleCheckoutCompleted(event, config) {
 
   // Resolve the item before writing anything: it calls the Stripe API, and a
   // failure here should leave the purchase untouched for the retry.
-  const item = await findWebstoreItem(purchase.itemSlug);
+  let item = await findWebstoreItem(purchase.itemSlug);
+  if (!item && purchase.fulfillmentType !== "printify") {
+    // The price was archived (a price change, say) while this checkout was
+    // open, so it is no longer in the catalogue. Its commands are still saved
+    // against the price id: grant them rather than fail a paid order.
+    item = { grantCommands: (await getCommandsByPriceId(purchase.itemSlug)).grantCommands };
+  }
 
   // Record what Stripe actually charged. The pending row holds the catalogue
   // price in the default currency, but Checkout may charge a currency_options
@@ -812,7 +850,12 @@ async function handleInvoicePaymentSucceeded(event, config) {
   // Re-enqueue grant commands for the renewed period
   const { grantCommands } = await getCommandsByPriceId(subscription.stripePriceId);
   if (grantCommands.length > 0) {
-    await fulfillSubscriptionRenewal(subscription, grantCommands, { discordClient, guildId: config?.discord?.guildId });
+    await fulfillSubscriptionRenewal(
+      subscription,
+      grantCommands,
+      { discordClient, guildId: config?.discord?.guildId },
+      { invoiceId: invoice.id }
+    );
   }
 
   const periodEndDate = stripeSub?.current_period_end
@@ -976,6 +1019,19 @@ async function handleSubscriptionUpdated(event, config) {
     incomingStripeStatus: stripeSub.status,
   });
 
+  // Stripe can end a subscription without customer.subscription.deleted: one
+  // whose first payment never cleared goes to incomplete_expired. Revoke here,
+  // before the status is saved, so a failure is retried. 'unpaid' means the
+  // rank was already revoked.
+  let revokedCount = null;
+  if (plan.apply && TERMINAL_SUBSCRIPTION_STATUSES.has(plan.status) && subscription.status !== "unpaid") {
+    const { revokeCommands } = await getCommandsByPriceId(subscription.stripePriceId);
+    revokedCount = revokeCommands.length;
+    if (revokeCommands.length > 0) {
+      await revokeSubscription(subscription, revokeCommands, { discordClient, guildId: config?.discord?.guildId });
+    }
+  }
+
   if (plan.apply) {
     await upsertSubscription({
       purchaseId: subscription.purchaseId,
@@ -1007,6 +1063,7 @@ async function handleSubscriptionUpdated(event, config) {
       status: stripeSub.status,
       cancel_at_period_end: stripeSub.cancel_at_period_end,
       ...(plan.apply ? {} : { ignored: plan.reason }),
+      ...(revokedCount === null ? {} : { revokeCommands: revokedCount }),
     },
   });
 }

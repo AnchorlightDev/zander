@@ -29,6 +29,42 @@ async function alert(config, content) {
   }
 }
 
+/** Runs this process is executing right now, by run id. */
+const activeRuns = new Set();
+
+/** How long a run may sit in "running" before it counts as cut off. */
+const STALE_RUN_MS = 10 * 60_000;
+
+/**
+ * Close runs left in "running" by a restart. The run row is claimed before the
+ * actions execute, so a process that stops mid-run leaves it "running" for
+ * good: nothing finishes it and no alert is sent. Runs this process is still
+ * working on are left alone, however long they take.
+ */
+export async function failInterruptedRuns({ now = new Date(), config } = {}) {
+  const stale = await prisma.scheduled_job_runs.findMany({
+    where: { status: "running", startedAt: { lt: new Date(now.getTime() - STALE_RUN_MS) } },
+    include: { job: { select: { title: true } } },
+  });
+  let closed = 0;
+  for (const run of stale) {
+    if (activeRuns.has(run.id)) continue;
+    // Conditional, so two instances sweeping together report it once.
+    const { count } = await prisma.scheduled_job_runs.updateMany({
+      where: { id: run.id, status: "running" },
+      data: {
+        status: "failed",
+        finishedAt: now,
+        results: [{ actionType: "run", status: "failed", message: "Interrupted by a restart. Some actions may not have run." }],
+      },
+    });
+    if (count === 0) continue;
+    closed++;
+    await alert(config, `:x: Scheduled job "${run.job?.title || run.jobId}" was interrupted by a restart during its run due at ${new Date(run.dueAt).toISOString()}. Some actions may not have run.`);
+  }
+  return closed;
+}
+
 /**
  * Execute a job's actions in order. Returns { status, results }.
  *   succeeded - every action succeeded (a queued command counts as success)
@@ -158,12 +194,18 @@ export async function processDueJob(job, { now = new Date(), client, config, gra
     timezone: job.timezone,
     ...(await resolveActor(job.createdBy)),
   };
-  const { status, results } = await executeActions(job, ctx);
+  activeRuns.add(run.id);
+  let status, results;
+  try {
+    ({ status, results } = await executeActions(job, ctx));
 
-  await prisma.scheduled_job_runs.update({
-    where: { id: run.id },
-    data: { status, finishedAt: new Date(), results },
-  });
+    await prisma.scheduled_job_runs.update({
+      where: { id: run.id },
+      data: { status, finishedAt: new Date(), results },
+    });
+  } finally {
+    activeRuns.delete(run.id);
+  }
 
   if (status === "failed" || status === "partial") {
     await alert(config, `:x: Scheduled job "${job.title}" run ${status}. ${results.filter((r) => r.status === "failed").map((r) => r.message).join("; ")}`);
@@ -175,6 +217,11 @@ export async function processDueJob(job, { now = new Date(), client, config, gra
 /** The per-minute entry point: run every due, enabled job. */
 export async function tick({ now = new Date(), client, config } = {}) {
   const graceMs = (config?.scheduler?.missedRunGraceHours ?? 6) * 3600_000;
+  try {
+    await failInterruptedRuns({ now, config });
+  } catch (e) {
+    console.error("[schedulerRunner] interrupted run sweep failed:", e?.message || e);
+  }
   const jobs = await prisma.scheduled_jobs.findMany({
     where: { enabled: true, nextRunAt: { not: null, lte: now } },
   });
@@ -204,9 +251,15 @@ export async function runJobNow(jobId, triggeredBy, { client, config, now = new 
   });
 
   const ctx = { client, config, dueAt: now, runNumber, timezone: job.timezone, ...(await resolveActor(job.createdBy)) };
-  const { status, results } = await executeActions(job, ctx);
+  activeRuns.add(run.id);
+  let status, results;
+  try {
+    ({ status, results } = await executeActions(job, ctx));
 
-  await prisma.scheduled_job_runs.update({ where: { id: run.id }, data: { status, finishedAt: new Date(), results } });
+    await prisma.scheduled_job_runs.update({ where: { id: run.id }, data: { status, finishedAt: new Date(), results } });
+  } finally {
+    activeRuns.delete(run.id);
+  }
 
   if (status === "failed" || status === "partial") {
     await alert(config, `:x: Manual run of "${job.title}" ${status}.`);

@@ -73,7 +73,15 @@ export default function accountSecurityRoutes(app, config, features) {
       res.redirect(`/login?returnTo=${encodeURIComponent(PAGE)}`);
       return null;
     }
-    return new UserGetter().byUserId(req.session.user.userId);
+    const account = await new UserGetter().byUserId(req.session.user.userId);
+    if (!account) {
+      // The row behind this session is gone (deleted or merged). Answer the
+      // request: returning null without one left it hanging.
+      await req.session.destroy();
+      res.redirect("/login");
+      return null;
+    }
+    return account;
   }
 
   function goBack(res, type, message) {

@@ -20,6 +20,11 @@ export class GuildBanAddListener extends Listener {
   }
 
   async run(ban) {
+    // Only the configured guild is tracked: a ban in any other guild the bot
+    // is in must not create a punishment record here.
+    const guildId = config.discord?.guildId;
+    if (guildId && ban.guild?.id !== guildId) return;
+
     // Skip if the bot itself is banning (already handled by /punish command)
     // We check the audit log to determine if this was done via native Discord UI
     try {

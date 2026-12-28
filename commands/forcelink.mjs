@@ -84,6 +84,25 @@ export class ForceLinkCommand extends Command {
       });
     }
 
+    // Linking a Discord account to a website account lets that Discord account
+    // act as it, here and through "sign in with Discord". So nobody may point
+    // their own Discord at someone else's account, or link an account that
+    // holds permissions they do not.
+    const refuse = (description) =>
+      interaction.editReply({
+        embeds: [new EmbedBuilder().setTitle("Cannot Force-Link").setDescription(description).setColor(Colors.Red)],
+      });
+    if (targetDiscordUser.id === interaction.user.id && Number(mcUser.userId) !== Number(executorAccount.userId)) {
+      return refuse("You cannot link your own Discord account to another player's account.");
+    }
+    const targetPermissions = await getUserPermissions(mcUser);
+    if (
+      targetPermissions?.lookupFailed ||
+      !(targetPermissions || []).every((node) => hasPermission(userPermissions, node))
+    ) {
+      return refuse(`You cannot link \`${mcUser.username}\`: that account holds permissions you do not.`);
+    }
+
     // Check for existing links that will be displaced
     const existingDiscordLink = await userGetter.byDiscordId(targetDiscordUser.id);
 
@@ -145,7 +164,9 @@ export class ForceLinkCommand extends Command {
     // Mark account as registered if not already, and clean up any pending verify codes
     if (!mcUser.account_registered) {
       await new Promise((resolve, reject) =>
-        db.query("UPDATE users SET account_registered=? WHERE userId=?", [new Date(), mcUser.userId], (err) =>
+        // As in UserLinkGetter.link: an email and password on a row that was
+        // never registered may be someone else's, so they are cleared.
+        db.query("UPDATE users SET password_hash=NULL, email=NULL, email_verified=0, email_verified_at=NULL, account_registered=? WHERE userId=? AND account_registered IS NULL", [new Date(), mcUser.userId], (err) =>
           err ? reject(err) : resolve()
         )
       );

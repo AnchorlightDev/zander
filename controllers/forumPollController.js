@@ -1,4 +1,4 @@
-import db from "./databaseController.js";
+import db, { withPoolTransaction } from "./databaseController.js";
 
 function query(sql, params = []) {
   return new Promise((resolve, reject) => {
@@ -243,20 +243,26 @@ export async function castVote(pollId, userId, optionIds) {
 
   await validateOptionsBelongToPoll(pollId, optionIds);
 
-  const existing = await query(
-    `SELECT voteId FROM forumPollVotes WHERE pollId = ? AND userId = ? LIMIT 1`,
-    [pollId, userId]
-  );
-  if (existing.length > 0) {
-    throw new Error("You have already voted on this poll.");
-  }
+  // The "already voted" check and the insert run under a lock on the poll
+  // row, so two votes sent at the same moment cannot both pass the check.
+  await withPoolTransaction(async (q) => {
+    await q(`SELECT pollId FROM forumPolls WHERE pollId = ? FOR UPDATE`, [pollId]);
 
-  for (const optionId of optionIds) {
-    await query(
-      `INSERT IGNORE INTO forumPollVotes (pollId, optionId, userId) VALUES (?, ?, ?)`,
-      [pollId, optionId, userId]
+    const existing = await q(
+      `SELECT voteId FROM forumPollVotes WHERE pollId = ? AND userId = ? LIMIT 1`,
+      [pollId, userId]
     );
-  }
+    if (existing.length > 0) {
+      throw new Error("You have already voted on this poll.");
+    }
+
+    for (const optionId of optionIds) {
+      await q(
+        `INSERT IGNORE INTO forumPollVotes (pollId, optionId, userId) VALUES (?, ?, ?)`,
+        [pollId, optionId, userId]
+      );
+    }
+  });
 }
 
 export async function changeVote(pollId, userId, optionIds) {
@@ -277,12 +283,17 @@ export async function changeVote(pollId, userId, optionIds) {
 
   await validateOptionsBelongToPoll(pollId, optionIds);
 
-  await query(`DELETE FROM forumPollVotes WHERE pollId = ? AND userId = ?`, [pollId, userId]);
+  // Same lock as castVote: the delete and the inserts are one step, so two
+  // changes sent at the same moment cannot leave both choices behind.
+  await withPoolTransaction(async (q) => {
+    await q(`SELECT pollId FROM forumPolls WHERE pollId = ? FOR UPDATE`, [pollId]);
+    await q(`DELETE FROM forumPollVotes WHERE pollId = ? AND userId = ?`, [pollId, userId]);
 
-  for (const optionId of optionIds) {
-    await query(
-      `INSERT IGNORE INTO forumPollVotes (pollId, optionId, userId) VALUES (?, ?, ?)`,
-      [pollId, optionId, userId]
-    );
-  }
+    for (const optionId of optionIds) {
+      await q(
+        `INSERT IGNORE INTO forumPollVotes (pollId, optionId, userId) VALUES (?, ?, ?)`,
+        [pollId, optionId, userId]
+      );
+    }
+  });
 }

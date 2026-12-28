@@ -295,12 +295,24 @@ export function UserLinkGetter() {
 
   this.link = function (uuid, discordId) {
     return new Promise((resolve, reject) => {
+      // Anyone can put an email and password on a player's row before that
+      // player has registered (POST /register). Linking proves who owns the
+      // Minecraft account but not who typed those, so on a row that was never
+      // registered they are cleared here. account_registered is assigned last
+      // because MySQL applies SET left to right.
       db.query(
-        `UPDATE users SET discordId=?, account_registered=? WHERE uuid=?`,
+        `UPDATE users SET
+           password_hash = IF(account_registered IS NULL, NULL, password_hash),
+           email = IF(account_registered IS NULL, NULL, email),
+           email_verified = IF(account_registered IS NULL, 0, email_verified),
+           email_verified_at = IF(account_registered IS NULL, NULL, email_verified_at),
+           discordId=?, account_registered=COALESCE(account_registered, ?)
+         WHERE uuid=?`,
         [discordId, new Date(), uuid],
         function (error, results, fields) {
           if (error) {
-            reject(error);
+            // Stop here: carrying on used to delete the player's code as well.
+            return reject(error);
           }
 
           db.query(
@@ -493,15 +505,17 @@ export async function setProfileDisplayPreferences(
   profilePicture_type,
   profilePicture_email
 ) {
-  db.query(
+  return new Promise((resolve, reject) => db.query(
     `UPDATE users SET profilePicture_type=?, profilePicture_email=? WHERE userId=?;`,
     [profilePicture_type, profilePicture_email, userId],
     function (error, results, fields) {
       if (error) {
         console.error("Failed to update profile display preferences", error);
+        return reject(error);
       }
+      resolve(true);
     }
-  );
+  ));
 }
 
 /** Save a player's banner photo. Null goes back to the rotating banner. */
@@ -545,15 +559,17 @@ export async function setProfileUserInterests(
   userId,
   social_interests
 ) {
-  db.query(
+  return new Promise((resolve, reject) => db.query(
     `UPDATE users SET social_interests=? WHERE userId=?;`,
     [social_interests, userId],
     function (error, results, fields) {
       if (error) {
         console.error("Failed to update profile interests", error);
+        return reject(error);
       }
+      resolve(true);
     }
-  );
+  ));
 }
 
 export async function setProfileSocialConnections(
@@ -565,7 +581,7 @@ export async function setProfileSocialConnections(
   social_reddit,
   social_spotify
 ) {
-  db.query(
+  return new Promise((resolve, reject) => db.query(
     `UPDATE users SET social_discord=?, social_steam=?, social_twitter_x=?, social_instagram=?, social_reddit=?, social_spotify=? WHERE userId=?;`,
     [
       social_discord,
@@ -579,9 +595,11 @@ export async function setProfileSocialConnections(
     function (error, results, fields) {
       if (error) {
         console.error("Failed to update social connections", error);
+        return reject(error);
       }
+      resolve(true);
     }
-  );
+  ));
 }
 
 export async function setProfileUserAboutMe(
@@ -589,15 +607,17 @@ export async function setProfileUserAboutMe(
   social_aboutMe
 ) {
   social_aboutMe = sanitizeForumHtml(social_aboutMe);
-  db.query(
+  return new Promise((resolve, reject) => db.query(
     `UPDATE users SET social_aboutMe=? WHERE userId=?;`,
     [social_aboutMe, userId],
     function (error, results, fields) {
       if (error) {
         console.error("Failed to update profile bio", error);
+        return reject(error);
       }
+      resolve(true);
     }
-  );
+  ));
 }
 
 export function updateUserPassword(userId, passwordHash) {

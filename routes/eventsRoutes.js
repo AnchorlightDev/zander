@@ -265,6 +265,16 @@ export default function eventsRoutes(app, config, features) {
     return res.redirect(page);
   });
 
+  // Calendar files are fetched by calendar apps with no sign-in, so they show
+  // what a signed-out visitor sees: nothing for a hidden event, and the teaser
+  // (no description, location or server address) for a rank-locked one.
+  const calendarView = (event) => {
+    if (!event) return null;
+    const access = resolveEventAccess(event, [], { isStaff: false });
+    if (!access.visible) return null;
+    return access.locked ? redactLockedEvent(event) : event;
+  };
+
   // ============================================================================
   // ICS download for a single event
   // ============================================================================
@@ -272,8 +282,8 @@ export default function eventsRoutes(app, config, features) {
     if (!features.events) return res.status(404).send("Not found");
 
     try {
-      const event = await getPublishedEventBySlug(req.params.slug, [], false);
-      if (!event || event.visibility === "private") return res.status(404).send("Not found");
+      const event = calendarView(await getPublishedEventBySlug(req.params.slug, [], false));
+      if (!event) return res.status(404).send("Not found");
 
       const siteUrl = config.siteConfiguration?.siteUrl || process.env.siteAddress || "";
       const siteName = config.siteConfiguration?.siteName || "Events";
@@ -297,7 +307,7 @@ export default function eventsRoutes(app, config, features) {
 
     try {
       const events = await getUpcomingPublishedEvents(100, [], false);
-      const publicEvents = events.filter((e) => e.visibility !== "private");
+      const publicEvents = events.map(calendarView).filter(Boolean);
 
       const siteUrl = config.siteConfiguration?.siteUrl || process.env.siteAddress || "";
       const siteName = config.siteConfiguration?.siteName || "Events";

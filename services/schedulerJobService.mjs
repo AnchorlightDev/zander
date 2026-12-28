@@ -19,6 +19,9 @@ export function validateJob(input = {}) {
 
   if (input.scheduleType === "once") {
     if (!input.runAt || Number.isNaN(new Date(input.runAt).getTime())) errors.push("A one-off job needs a valid run time.");
+    // An enabled job whose time has gone gets no next run and would sit there
+    // looking live forever. Saving it disabled is still allowed.
+    else if (input.enabled !== false && new Date(input.runAt).getTime() <= Date.now()) errors.push("The run time is in the past. Choose a later time, or save the job disabled.");
   } else if (input.scheduleType === "recurring") {
     if (!FREQUENCIES.includes(input.frequency)) errors.push("Choose a recurrence frequency.");
     if (input.timeOfDay && !/^\d{1,2}:\d{2}$/.test(String(input.timeOfDay))) errors.push("Time of day must be HH:MM.");
@@ -152,6 +155,9 @@ export async function setJobEnabled(id, enabled, { minLeadMinutes = 0 } = {}) {
   if (!job) return;
   const now = new Date();
   const nextRunAt = enabled ? computeNextRunAt(job, now) : null;
+  // Enabled with nothing left to run (a one-off whose time has gone, or a
+  // recurrence past its end date) would look live but never fire.
+  if (enabled && !nextRunAt) throwIfErrors(["This job has no upcoming run time. Change its schedule first."]);
   throwIfErrors(leadTimeErrors(nextRunAt, now, minLeadMinutes));
   await prisma.scheduled_jobs.update({ where: { id: Number(id) }, data: { enabled: !!enabled, nextRunAt, updatedAt: now } });
 }

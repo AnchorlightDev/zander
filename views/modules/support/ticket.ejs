@@ -355,7 +355,10 @@
                 </div>
             </div>
         <% } %>
+    <% } %>
 
+    <%# Outside the participants block: staff without the participants node (on an appeal, say) still need these. %>
+    <% if (canManageTicket) { %>
         <% if (isStaff) { %>
             <div class="modal fade" id="changeStatusModal" tabindex="-1" aria-labelledby="changeStatusModalLabel" aria-hidden="true">
                 <div class="modal-dialog">

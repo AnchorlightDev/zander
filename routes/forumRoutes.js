@@ -141,6 +141,15 @@ function userCanModerate(req) {
   return permissionMatch(permissions, PERMISSIONS.MODERATE);
 }
 
+// A draft or scheduled thread is not public: only its author and moderators
+// can open it, so only they can act on it (vote, respond, mute).
+function discussionHiddenFromUser(discussion, req) {
+  if (discussion.status === "published") return false;
+  const userId = getCurrentUserId(req);
+  const isAuthor = userId != null && userId === discussion.createdBy;
+  return !isAuthor && !userCanModerate(req);
+}
+
 function userCanDeleteAnyPost(req) {
   const permissions = getUserPermissions(req);
   return (
@@ -715,14 +724,18 @@ export default function forumRoutes(
     if (pollEnabled) {
       let rawOptions = req.body.pollOptions;
       if (!Array.isArray(rawOptions)) rawOptions = rawOptions ? [rawOptions] : [];
-      parsedPollOptions = rawOptions.map((o) => (o || "").trim()).filter((o) => o);
-
       let rawImages = req.body.pollOptionImages;
       if (!Array.isArray(rawImages)) rawImages = rawImages ? [rawImages] : [];
-      parsedOptionImages = rawOptions.map((_, i) => {
-        const u = (rawImages[i] || "").trim();
-        return (u.startsWith("http://") || u.startsWith("https://")) ? u : null;
-      });
+
+      // Blank options are dropped together with their image, so each image
+      // stays with the option it was posted beside.
+      const optionPairs = rawOptions
+        .map((o, i) => ({ label: (o || "").trim(), image: (rawImages[i] || "").trim() }))
+        .filter((pair) => pair.label);
+      parsedPollOptions = optionPairs.map((pair) => pair.label);
+      parsedOptionImages = optionPairs.map(({ image: u }) =>
+        (u.startsWith("http://") || u.startsWith("https://")) ? u : null
+      );
 
       const pollErrors = validatePollInput({
         question: req.body.pollQuestion,
@@ -1184,7 +1197,7 @@ export default function forumRoutes(
 
     const discussionId = Number.parseInt(req.params.discussionId, 10);
     const result = await getDiscussionWithCategory(discussionId);
-    if (!result || !userCanViewCategory(result.category, req)) {
+    if (!result || !userCanViewCategory(result.category, req) || discussionHiddenFromUser(result.discussion, req)) {
       setBannerCookie("danger", "Discussion not found.", res);
       return res.redirect("/forums");
     }
@@ -2194,7 +2207,7 @@ export default function forumRoutes(
     const discussionId = Number.parseInt(req.params.discussionId, 10);
     const result = await getDiscussionWithCategory(discussionId);
 
-    if (!result || !userCanViewCategory(result.category, req)) {
+    if (!result || !userCanViewCategory(result.category, req) || discussionHiddenFromUser(result.discussion, req)) {
       setBannerCookie("danger", "Discussion not found.", res);
       return res.redirect("/forums");
     }
@@ -2250,7 +2263,7 @@ export default function forumRoutes(
     const userId = getCurrentUserId(req);
     const discussionId = Number.parseInt(req.params.discussionId, 10);
     const result = await getDiscussionWithCategory(discussionId);
-    if (!result || !userCanViewCategory(result.category, req)) {
+    if (!result || !userCanViewCategory(result.category, req) || discussionHiddenFromUser(result.discussion, req)) {
       setBannerCookie("danger", "Discussion not found.", res);
       return res.redirect("/forums");
     }

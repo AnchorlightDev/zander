@@ -168,6 +168,10 @@ export default function dashboardForumsRoutes(
       }
 
       const name = (req.body.name || "").trim();
+      if (!name) {
+        setBannerCookie("danger", "A category name is required.", res);
+        return res.redirect(`/dashboard/forums/categories?edit=${categoryId}`);
+      }
       const slug = (req.body.slug || "").trim() || null;
       const description = (req.body.description || "").trim() || null;
       const position = Number.parseInt(req.body.position, 10) || 0;

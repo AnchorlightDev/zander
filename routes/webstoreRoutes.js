@@ -37,6 +37,7 @@ import {
   isPhysicalItem,
   quotePhysicalShipping,
   countUserItemPurchases,
+  expireOpenCheckouts,
   getPurchaseBySessionId,
 } from "../controllers/webstoreController.js";
 import { isPrintifyConfigured, PrintifyError } from "../lib/printify/client.mjs";
@@ -416,7 +417,7 @@ export default function webstoreRoutes(app, config, features) {
     // Respect the storefront's own visibility rules (same as checkout).
     try {
       const [settings, categories, rankAccessMap] = await Promise.all([
-        getAllItemSettings(), getAllCategories(), getAllItemRankAccess().catch(() => new Map()),
+        getAllItemSettings(), getAllCategories(), getAllItemRankAccess(),
       ]);
       const [decorated] = applyItemSettings([item], settings, categories, rankAccessMap);
       if (!isPubliclyVisible(decorated)) {
@@ -428,7 +429,11 @@ export default function webstoreRoutes(app, config, features) {
         return res.redirect("/webstore");
       }
     } catch (err) {
-      console.error("[webstore] ship: visibility check failed, allowing:", err.message);
+      // Not knowing whether the item is hidden or rank-restricted is a reason
+      // to refuse, not to allow.
+      console.error("[webstore] ship: visibility check failed, refusing:", err.message);
+      setBannerCookie("warning", "We could not check that item right now. Please try again shortly.", res);
+      return res.redirect("/webstore");
     }
 
     if (!isPrintifyConfigured()) {
@@ -492,7 +497,7 @@ export default function webstoreRoutes(app, config, features) {
       const [settings, categories, rankAccessMap] = await Promise.all([
         getAllItemSettings(),
         getAllCategories(),
-        getAllItemRankAccess().catch(() => new Map()),
+        getAllItemRankAccess(),
       ]);
       const [decorated] = applyItemSettings([item], settings, categories, rankAccessMap);
       if (!isPubliclyVisible(decorated)) {
@@ -506,7 +511,11 @@ export default function webstoreRoutes(app, config, features) {
         return res.redirect("/webstore");
       }
     } catch (err) {
-      console.error("[webstore] visibility check failed, allowing checkout:", err.message);
+      // Not knowing whether the item is hidden or rank-restricted is a reason
+      // to refuse, not to allow.
+      console.error("[webstore] visibility check failed, refusing checkout:", err.message);
+      setBannerCookie("warning", "We could not check that item right now. Please try again shortly.", res);
+      return res.redirect("/webstore");
     }
 
     // --- Per-account purchase limit (applies to every fulfilment path) ---
@@ -521,7 +530,12 @@ export default function webstoreRoutes(app, config, features) {
             .filter((i) => i.purchaseLimitGroup === item.purchaseLimitGroup)
             .map((i) => i.slug);
         }
-        const already = await countUserItemPurchases(req.session.user.userId, slugsToCount);
+        // Only one checkout for a limited item can be open at a time: the
+        // buyer's earlier ones are closed here, and one Stripe will not close
+        // (it was just paid) counts as bought.
+        const already =
+          (await countUserItemPurchases(req.session.user.userId, slugsToCount)) +
+          (await expireOpenCheckouts(req.session.user.userId, slugsToCount));
         if (already >= item.purchaseLimit) {
           console.log(`[webstore] checkout refused, per-account limit reached | user=${req.session.user.userId} item=${item.slug} limit=${item.purchaseLimit} owned=${already}`);
           setBannerCookie(

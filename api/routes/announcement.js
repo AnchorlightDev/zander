@@ -314,6 +314,18 @@ export default function announcementApiRoute(app, config, db, features, lang) {
     if (res.sent) return;
 
     try {
+      // Read the parent post first: once the row is gone it cannot be found,
+      // and the clean-up below must only ever touch this announcement's post.
+      const postId = await new Promise((resolve, reject) => {
+        db.query(
+          `SELECT postId FROM announcements WHERE announcementId=?;`,
+          [announcementId],
+          (error, results) => {
+            if (error) return reject(error);
+            resolve(results?.[0]?.postId ?? null);
+          }
+        );
+      });
       await new Promise((resolve, reject) => {
         db.query(
           `DELETE FROM announcements WHERE announcementId=?;`,
@@ -329,7 +341,8 @@ export default function announcementApiRoute(app, config, db, features, lang) {
         db.query(
           `DELETE p FROM announcement_posts p
              LEFT JOIN announcements a ON a.postId = p.postId
-            WHERE a.announcementId IS NULL;`,
+            WHERE a.announcementId IS NULL AND p.postId = ?;`,
+          [postId],
           (error, results) => {
             if (error) return reject(error);
             resolve(results);

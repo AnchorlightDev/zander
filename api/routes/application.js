@@ -118,6 +118,11 @@ export default function applicationApiRoute(app, config, db, features, lang) {
     if (redirectUrl && !isAllowedUrl(redirectUrl)) {
       return res.send({ success: false, message: "Redirect URL must start with /, https://, http:// or mailto:." });
     }
+    // The public /apply page fetches and renders this link, so it gets the
+    // same check as the redirect URL.
+    if (requirementsMarkdown && !isAllowedUrl(requirementsMarkdown)) {
+      return res.send({ success: false, message: "Requirements link must start with / or https://." });
+    }
     const rawLinkedFormId = optional(req.body, "linkedFormId");
     const linkedFormId =
       rawLinkedFormId === "" ||
@@ -222,6 +227,11 @@ export default function applicationApiRoute(app, config, db, features, lang) {
     const redirectUrl = optional(req.body, "redirectUrl");
     if (redirectUrl && !isAllowedUrl(redirectUrl)) {
       return res.send({ success: false, message: "Redirect URL must start with /, https://, http:// or mailto:." });
+    }
+    // The public /apply page fetches and renders this link, so it gets the
+    // same check as the redirect URL.
+    if (requirementsMarkdown && !isAllowedUrl(requirementsMarkdown)) {
+      return res.send({ success: false, message: "Requirements link must start with / or https://." });
     }
     const rawLinkedFormId = optional(req.body, "linkedFormId");
     const linkedFormId =

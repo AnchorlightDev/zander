@@ -19,6 +19,7 @@ import {
   eventPrefillFromTemplate,
   getDefaultAnnouncements,
   getTemplateById,
+  recurrenceDaysOf,
 } from "../../services/eventTemplateService.js";
 import { getSelectableRanks } from "../../services/rankMetaService.js";
 import { enrichHostsWithAvatars } from "../../lib/avatarHelpers.js";
@@ -603,7 +604,7 @@ export default function dashboardEventsSiteRoute(app, fetch, config, db, feature
         mode: "edit",
         tmpl,
         dayNames: DAY_NAMES,
-        recDays: (tmpl.recurrenceDays || []).map(Number),
+        recDays: recurrenceDaysOf(tmpl),
         globalImage,
         announcementWeb,
       })

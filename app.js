@@ -126,6 +126,7 @@ import configApiRoute from "./api/routes/config.js";
 // API token authentication
 import verifyToken from "./api/routes/verifyToken.js";
 import { mcpPrincipalHook } from "./lib/mcp/principal.mjs";
+import { sessionPermissionHook } from "./lib/sessionPermissionRefresh.mjs";
 import mcpRoutes from "./routes/mcpRoutes.js";
 import { getGlobalImage, isFeatureWebRouteEnabled } from "./api/common.js";
 import { client } from "./controllers/discordController.js";
@@ -429,6 +430,9 @@ const buildApp = async () => {
       // Ahead of verifyToken: an MCP tool calling a route in-process as the
       // signed-in staff member (lib/mcp/principal.mjs) gets their session.
       instance.addHook("preValidation", mcpPrincipalHook);
+      // Ahead of verifyToken, which trusts the permissions on the session: a
+      // demoted or disabled account must not keep its API access.
+      instance.addHook("preValidation", sessionPermissionHook);
       instance.addHook("preValidation", verifyToken);
       apiRoutes(instance, client, moment, config, db, features, lang);
     } catch (err) {
@@ -565,6 +569,11 @@ const buildApp = async () => {
     );
     return res.status(403).send({ success: false, message: "Cross-site request rejected." });
   });
+
+  // Keep every logged-in session's permissions current, and end the session
+  // of a disabled account, on all routes. The site pages had this already
+  // (routes/dashboard/index.js); /redirect/* and the upload routes did not.
+  app.addHook("preHandler", sessionPermissionHook);
 
   // Must be registered before siteRoutes so it applies to all site route
   // handlers. Setting req.session.authenticated (which was never read anywhere)

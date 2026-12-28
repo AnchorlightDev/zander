@@ -626,7 +626,9 @@ export class BridgeCommand extends Command {
           .setColor(Colors.Green);
 
         if (resultText) {
-          successEmbed.addFields({ name: "Result", value: resultText });
+          // An embed field holds 1024 characters. The task is already reported
+          // by now, so a long result must not turn this into an error reply.
+          successEmbed.addFields({ name: "Result", value: resultText.slice(0, 1024) });
         }
 
         if (metadata) {

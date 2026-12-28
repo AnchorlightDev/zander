@@ -340,23 +340,30 @@ export async function createInGameAnnouncement(body, durationMinutes = 120) {
 }
 
 /** Deletes a single announcement row (used to retract a "creator is live" tip). */
-export function deleteAnnouncementById(announcementId) {
-  return new Promise((resolve, reject) => {
-    db.query(
-      `DELETE FROM announcements WHERE announcementId=?`,
-      [announcementId],
-      (error) => {
-        if (error) return reject(error);
-        // Remove the now-childless parent post (the tip owned its own post).
-        db.query(
-          `DELETE p FROM announcement_posts p
-             LEFT JOIN announcements a ON a.postId = p.postId
-            WHERE a.announcementId IS NULL`,
-          () => resolve(true)
-        );
-      }
-    );
-  });
+export async function deleteAnnouncementById(announcementId) {
+  // Look up the tip's own post first, so only that post is cleaned up. Other
+  // posts with no rows are left alone: one may be a new tip whose row is
+  // about to be inserted.
+  const rows = await runQuery(
+    `SELECT postId FROM announcements WHERE announcementId=?`,
+    [announcementId]
+  );
+  const postId = rows?.[0]?.postId ?? null;
+  await runQuery(`DELETE FROM announcements WHERE announcementId=?`, [announcementId]);
+  if (postId != null) {
+    try {
+      // Remove the now-childless parent post (the tip owned its own post).
+      await runQuery(
+        `DELETE FROM announcement_posts
+          WHERE postId = ?
+            AND NOT EXISTS (SELECT 1 FROM announcements WHERE postId = ?)`,
+        [postId, postId]
+      );
+    } catch {
+      // The tip itself is gone; a leftover empty post is harmless.
+    }
+  }
+  return true;
 }
 
 /** Fetch a single content item by its platform + external id. */

@@ -44,6 +44,16 @@ function fmtDate(d, format) {
   }
 }
 
+/**
+ * Tell the caller a failure looks temporary. Callers pass `opts.outage` (an
+ * object) and read `outage.hit` afterwards. A timeout, network error, 5xx or
+ * 429 counts; a lasting answer such as 404 does not.
+ */
+function noteOutage(opts, status) {
+  if (!opts || !opts.outage) return;
+  if (status === undefined || status >= 500 || status === 429) opts.outage.hit = true;
+}
+
 export function isMineMonitorConfigured() {
   const { baseUrl, token } = getConfig();
   return Boolean(baseUrl && token);
@@ -97,6 +107,7 @@ export async function fetchWrappedStats(uuid, start, end, opts = {}) {
 
     if (!res.ok) {
       console.warn(`[WRAPPED] MineMonitor stats ${res.status} for ${uuid}`);
+      noteOutage(opts, res.status);
       return null;
     }
 
@@ -144,6 +155,7 @@ export async function fetchWrappedStats(uuid, start, end, opts = {}) {
     return parsed;
   } catch (err) {
     console.warn(`[WRAPPED] MineMonitor stats fetch failed for ${uuid}:`, err.message);
+    noteOutage(opts);
     return null;
   } finally {
     clearTimeout(timer);
@@ -178,6 +190,7 @@ export async function fetchWrappedLeaderboard(stat, start, end, opts = {}) {
     });
     if (!res.ok) {
       console.warn(`[WRAPPED] MineMonitor leaderboard ${stat} ${res.status}`);
+      noteOutage(opts, res.status);
       return null;
     }
     const raw = await res.json();
@@ -197,6 +210,7 @@ export async function fetchWrappedLeaderboard(stat, start, end, opts = {}) {
       .filter((e) => e.discordUserId || e.minecraftUuid);
   } catch (err) {
     console.warn(`[WRAPPED] MineMonitor leaderboard ${stat} fetch failed:`, err.message);
+    noteOutage(opts);
     return null;
   } finally {
     clearTimeout(timer);

@@ -1257,6 +1257,8 @@ export async function duplicateEvent(eventId, actorId, actorName) {
       status: "draft",
       visibility: source.visibility,
       teaserPublic: source.teaserPublic,
+      locationType: source.locationType,
+      locationDiscordChannelId: source.locationDiscordChannelId,
       locationLabel: source.locationLabel,
       serverName: source.serverName,
       serverIp: source.serverIp,
