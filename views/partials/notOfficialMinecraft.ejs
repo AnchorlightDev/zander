@@ -1,0 +1,7 @@
+<%# Mojang's usage guidelines ask for this notice on the website and on listings, naming the seller and a contact. -%>
+<div class="alert alert-secondary small mb-4" role="note">
+  <strong>Not an official Minecraft product or service. Not approved by or associated with Mojang or Microsoft.</strong><br>
+  Everything here is sold by <%= config.siteConfiguration.siteName %>, which is responsible for it.
+  Questions about a purchase? <a href="/contact">Contact us</a><% if (config.siteConfiguration.email) { %> or email
+  <a href="mailto:<%= config.siteConfiguration.email %>"><%= config.siteConfiguration.email %></a><% } %>.
+</div>
