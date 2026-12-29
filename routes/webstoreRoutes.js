@@ -275,9 +275,11 @@ export default function webstoreRoutes(app, config, features) {
               imageUrl: item.imageUrl,
               images: item.images,
             });
-            // Merge images from all variants into the parent
+            // Merge images from all variants into the parent. Variants usually
+            // share one image, so drop repeats: otherwise the card shows a
+            // carousel that rotates through copies of the same picture.
             if (item.images && item.images.length) {
-              existing.images = [...(existing.images || []), ...item.images];
+              existing.images = [...new Set([...(existing.images || []), ...item.images])];
             }
             continue;
           }
