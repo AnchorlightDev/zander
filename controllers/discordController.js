@@ -1,6 +1,6 @@
 import { SapphireClient, ApplicationCommandRegistries, RegisterBehavior } from "@sapphire/framework";
 import { Client, GatewayIntentBits, Partials } from "discord.js";
-import { isFatalLoginError, nextLoginDelayMs } from "../lib/discord/loginRetry.mjs";
+import { isFatalLoginError, nextLoginDelayMs, resetForRetry } from "../lib/discord/loginRetry.mjs";
 
 // Use BulkOverwrite instead of the default per-command Overwrite.
 // The default behavior makes one Discord API call per command on every startup
@@ -97,11 +97,7 @@ async function loginWithRetry(attempt = 1) {
     );
     // A failed login can leave a half-open websocket manager behind; reset it
     // so the next attempt starts clean.
-    try {
-      await client.destroy();
-    } catch {
-      // nothing to clean up
-    }
+    await resetForRetry(client);
     setTimeout(() => {
       loginWithRetry(attempt + 1);
     }, delay).unref?.();
