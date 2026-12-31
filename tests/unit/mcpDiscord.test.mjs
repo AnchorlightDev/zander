@@ -1,4 +1,8 @@
-import { describe, it, expect, vi } from "vitest";
+import { createRequire } from "module";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+
+const config = createRequire(import.meta.url)("../../lib/config/config.cjs");
+const discordState = vi.hoisted(() => ({ ready: true }));
 
 const mockChannels = new Map([
   ["111", { id: "111", name: "general", type: 0, parentId: "999", position: 1, isTextBased: () => true }],
@@ -20,8 +24,8 @@ const mockFetchChannel = vi.fn(async (id) => {
 
 vi.mock("../../controllers/discordController.js", () => ({
   client: {
-    isReady: () => true,
-    guilds: { cache: { get: () => mockGuild } },
+    isReady: () => discordState.ready,
+    guilds: { cache: { get: (id) => (id === "guild-1" ? mockGuild : undefined) } },
     channels: { fetch: (...a) => mockFetchChannel(...a) },
   },
 }));
@@ -31,8 +35,6 @@ vi.mock("../../lib/discord/scheduledEmbed.mjs", () => ({
 }));
 
 vi.mock("../../api/common.js", () => ({ generateLog: async () => {} }));
-
-process.env.discordGuildId = "guild-1";
 
 const { discordTools } = await import("../../lib/mcp/tools/discord.mjs");
 
@@ -44,6 +46,31 @@ const ctx = {
 };
 
 describe("discord_list_channels", () => {
+  const savedGuildId = config.discord.guildId;
+  beforeEach(() => {
+    config.discord.guildId = "guild-1";
+    discordState.ready = true;
+  });
+  afterEach(() => {
+    config.discord.guildId = savedGuildId;
+    discordState.ready = true;
+  });
+
+  it("says the bot is not connected only when it is not", async () => {
+    discordState.ready = false;
+    await expect(listChannels.handler({})).rejects.toThrow("not connected");
+  });
+
+  it("reports a missing server setting separately from an outage", async () => {
+    config.discord.guildId = "";
+    await expect(listChannels.handler({})).rejects.toThrow("No Discord server is set");
+  });
+
+  it("reports when the bot is not in the configured server", async () => {
+    config.discord.guildId = "guild-2";
+    await expect(listChannels.handler({})).rejects.toThrow("not in the configured Discord server");
+  });
+
   it("returns all channels sorted by position", async () => {
     const result = await listChannels.handler({});
     expect(result.length).toBe(4);
