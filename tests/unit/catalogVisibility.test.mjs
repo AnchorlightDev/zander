@@ -9,7 +9,7 @@
  * with something on it that should not be there.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   groupByCategory,
   isCategoryVisible,
@@ -66,6 +66,14 @@ describe("time-limited availability", () => {
   const past  = new Date("2026-12-01T00:00:00Z");
   const now   = new Date("2026-12-15T12:00:00Z");
   const future = new Date("2026-12-31T00:00:00Z");
+
+  // isPubliclyVisible and groupByCategory read the real clock, so pin it.
+  beforeEach(() => {
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("treats no availability window as always available", () => {
     expect(isWithinAvailability({}, now)).toBe(true);
