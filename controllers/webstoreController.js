@@ -168,7 +168,7 @@ export async function fetchStripeSubscription(subscriptionId) {
  * GET a Stripe object (e.g. "invoices/in_123"). Throws on failure so a webhook
  * that needs it is retried rather than silently skipping work.
  */
-async function fetchStripeObject(path) {
+async function fetchStripeObject(path, headers = {}) {
   const apiKey = process.env.STRIPE_SECRET_KEY;
   if (!apiKey) throw new Error("STRIPE_SECRET_KEY is not configured");
 
@@ -177,7 +177,7 @@ async function fetchStripeObject(path) {
   let response;
   try {
     response = await fetch(`https://api.stripe.com/v1/${path}`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
+      headers: { Authorization: `Bearer ${apiKey}`, ...headers },
       signal: controller.signal,
     });
   } finally {
@@ -192,6 +192,21 @@ async function fetchStripeObject(path) {
 
 export async function fetchStripeInvoice(invoiceId) {
   return fetchStripeObject(`invoices/${encodeURIComponent(invoiceId)}`);
+}
+
+/**
+ * The invoice a payment intent paid, or null when it was not for an invoice.
+ * The version is pinned because this endpoint only exists from 2025-03-31.basil.
+ */
+export async function fetchInvoiceIdForPaymentIntent(paymentIntentId) {
+  const params = new URLSearchParams({
+    "payment[type]": "payment_intent",
+    "payment[payment_intent]": paymentIntentId,
+    limit: "1",
+  });
+  const list = await fetchStripeObject(`invoice_payments?${params}`, { "Stripe-Version": "2025-12-15.clover" });
+  const invoice = list?.data?.[0]?.invoice;
+  return (typeof invoice === "string" ? invoice : invoice?.id) || null;
 }
 
 export async function fetchStripeCharge(chargeId) {

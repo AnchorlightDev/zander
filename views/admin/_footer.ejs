@@ -181,10 +181,15 @@ lp user {username} parent add vip</div>
             <p class="ref-label mt-3">Webhook events from Stripe</p>
             <div class="ref-code-block">POST /api/webstore/stripe/webhook
   checkout.session.completed
+  checkout.session.async_payment_succeeded
+  checkout.session.async_payment_failed
   invoice.payment_succeeded
   invoice.payment_failed
   customer.subscription.updated
-  customer.subscription.deleted</div>
+  customer.subscription.deleted
+  charge.refunded
+  charge.dispute.created
+  charge.dispute.closed</div>
 
           </div>
         </div>

@@ -4,6 +4,7 @@
  *  - a subscription checkout that has not been paid yet grants nothing
  *  - a subscription Stripe ends without a "deleted" event is still revoked
  *  - a renewal tells the grant step which invoice it is for
+ *  - payloads from Stripe API 2025-03-31.basil and later, which moved fields
  */
 import crypto from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +13,7 @@ const store = {};
 const names = [
   "claimWebhookEvent", "completeWebhookEvent", "releaseWebhookEvent", "recordWebhookEvent", "isWebhookEventCompleted",
   "getSubscriptionByStripeId", "getPurchaseById", "getCommandsByPriceId", "revokeSubscription", "updateSubscriptionStatus",
-  "fetchStripeInvoice", "countPurchaseCommandRuns", "createRefundTransaction", "createTransactionsForPurchase",
+  "fetchStripeInvoice", "fetchInvoiceIdForPaymentIntent", "countPurchaseCommandRuns", "createRefundTransaction", "createTransactionsForPurchase",
   "fetchStripeCharge", "fetchStripeSubscription", "fulfillPurchase", "fulfillPhysicalPurchase", "fulfillSubscriptionRenewal",
   "findWebstoreItem", "isPhysicalItem", "getPurchaseByPaymentIntentId", "getPurchaseBySessionId", "getPurchaseByPrintifyOrderId",
   "getRecordedRefundCentsForCharge", "revokePurchase", "updatePurchasePayment", "updatePurchasePrintify",
@@ -21,6 +22,7 @@ const names = [
 const webstore = Object.fromEntries(names.map((name) => [name, (store[name] = vi.fn())]));
 webstore.formatPrice = (cents, currency) => `${currency} ${cents / 100}`;
 const sendMail = vi.fn();
+const stripeRequest = vi.fn();
 
 vi.mock("../../controllers/webstoreController.js", () => webstore);
 vi.mock("../../controllers/financeController.js", () => ({ createTransaction: vi.fn(), getDefaultWebstoreAccount: vi.fn() }));
@@ -28,6 +30,7 @@ vi.mock("../../controllers/emailController.js", () => ({ sendMail: (...args) => 
 vi.mock("../../controllers/userController.js", () => ({ UserGetter: class {} }));
 vi.mock("../../controllers/discordController.js", () => ({ client: {} }));
 vi.mock("../../lib/discord/webhooks.mjs", () => ({ sendWebhookMessage: vi.fn() }));
+vi.mock("../../lib/webstore/stripeAdmin.mjs", () => ({ stripeRequest: (...args) => stripeRequest(...args) }));
 vi.mock("../../lib/printify/client.mjs", () => ({ getOrder: vi.fn() }));
 
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
@@ -63,7 +66,7 @@ const grant = [{ commandTemplate: "lp user {{ username }} parent add diamond", c
 const revoke = [{ commandTemplate: "lp user {{ username }} parent remove gold", commandType: "minecraft" }];
 
 beforeEach(() => {
-  for (const mock of [...Object.values(store), sendMail]) mock.mockReset();
+  for (const mock of [...Object.values(store), sendMail, stripeRequest]) mock.mockReset();
   webstore.claimWebhookEvent.mockResolvedValue(true);
   webstore.getCommandsByPriceId.mockResolvedValue({ grantCommands: grant, revokeCommands: revoke });
   webstore.isPhysicalItem.mockImplementation((item) => item?.fulfillmentType === "printify");
@@ -172,5 +175,65 @@ describe("subscription renewal", () => {
       id: "in_9", subscription: "sub_1", billing_reason: "subscription_cycle", amount_paid: 999, currency: "aud",
     });
     expect(webstore.fulfillSubscriptionRenewal.mock.calls[0][3]).toEqual({ invoiceId: "in_9" });
+  });
+});
+
+describe("payloads from Stripe API 2025-03-31.basil and later", () => {
+  const parent = { type: "subscription_details", subscription_details: { subscription: "sub_1" } };
+  const stripeSub = { id: "sub_1", status: "active", items: { data: [{ current_period_start: 10, current_period_end: 20 }] } };
+  const failed = (attempt) => deliver("invoice.payment_failed", {
+    id: "in_9", parent, attempt_count: attempt, amount_due: 200, currency: "aud", customer_email: "steve@example.com",
+  });
+
+  beforeEach(() => {
+    webstore.getSubscriptionByStripeId.mockImplementation(async (id) => (id === "sub_1" ? subscription() : null));
+    webstore.getPurchaseById.mockResolvedValue(purchase({ purchaseType: "subscription", status: "fulfilled" }));
+  });
+
+  it("renews the subscription and saves its new period", async () => {
+    webstore.fetchStripeSubscription.mockResolvedValue(stripeSub);
+    expect(await deliver("invoice.payment_succeeded", {
+      id: "in_9", parent, billing_reason: "subscription_cycle", amount_paid: 999, currency: "aud",
+    })).toBe(200);
+    expect(webstore.updateSubscriptionPeriod).toHaveBeenCalledWith("sub_1", 10, 20);
+    expect(webstore.fulfillSubscriptionRenewal).toHaveBeenCalledTimes(1);
+    expect(webstore.createTransactionsForPurchase.mock.calls[0][0]).toMatchObject({ amountCents: 999, stripeRef: "invoice:in_9" });
+  });
+
+  it("emails the payer and keeps the rank on an early failure", async () => {
+    expect(await failed(1)).toBe(200);
+    expect(webstore.updateSubscriptionStatus).toHaveBeenCalledWith("sub_1", "past_due");
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    expect(webstore.revokeSubscription).not.toHaveBeenCalled();
+  });
+
+  it("cancels and revokes on the last allowed failure", async () => {
+    webstore.fetchStripeInvoice.mockResolvedValue({ id: "in_9", status: "open" });
+    expect(await failed(3)).toBe(200);
+    expect(stripeRequest.mock.calls[0].slice(0, 2)).toEqual(["DELETE", "subscriptions/sub_1"]);
+    expect(webstore.revokeSubscription).toHaveBeenCalledTimes(1);
+    expect(webstore.updateSubscriptionStatus.mock.calls[0].slice(0, 2)).toEqual(["sub_1", "cancelled"]);
+  });
+
+  it("keeps the billing period on customer.subscription.updated", async () => {
+    await deliver("customer.subscription.updated", stripeSub);
+    expect(webstore.upsertSubscription.mock.calls[0][0]).toMatchObject({ currentPeriodStart: 10, currentPeriodEnd: 20 });
+  });
+
+  it("matches a refunded or disputed subscription payment that does not name its invoice", async () => {
+    webstore.fetchInvoiceIdForPaymentIntent.mockResolvedValue("in_9");
+    webstore.fetchStripeInvoice.mockResolvedValue({ id: "in_9", parent });
+    webstore.fetchStripeCharge.mockResolvedValue({ id: "ch_1", payment_intent: "pi_9" });
+    webstore.getRecordedRefundCentsForCharge.mockResolvedValue(0);
+    await deliver("charge.refunded", { id: "ch_1", payment_intent: "pi_9", amount_refunded: 200, refunded: true, currency: "aud" });
+    await deliver("charge.dispute.closed", { id: "dp_1", charge: "ch_1", payment_intent: "pi_9", status: "lost", amount: 200, currency: "aud" });
+    expect(webstore.fetchInvoiceIdForPaymentIntent.mock.calls).toEqual([["pi_9"], ["pi_9"]]);
+    expect(webstore.createRefundTransaction.mock.calls.map(([call]) => call.stripeRef)).toEqual(["refund:ch_1:200", "dispute:dp_1"]);
+  });
+
+  it("ignores a refund for a payment the store did not take", async () => {
+    webstore.fetchInvoiceIdForPaymentIntent.mockResolvedValue(null);
+    expect(await deliver("charge.refunded", { id: "ch_2", payment_intent: "pi_x", amount_refunded: 200, refunded: true })).toBe(200);
+    expect(webstore.createRefundTransaction).not.toHaveBeenCalled();
   });
 });

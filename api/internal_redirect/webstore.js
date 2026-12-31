@@ -51,6 +51,7 @@ import {
   createTransactionsForPurchase,
   fetchStripeCharge,
   fetchStripeInvoice,
+  fetchInvoiceIdForPaymentIntent,
   fetchStripeSubscription,
   fulfillPurchase,
   fulfillPhysicalPurchase,
@@ -92,6 +93,7 @@ import {
   failedPaymentEmail,
   MAX_FAILED_PAYMENTS,
 } from "../../lib/webstore/failedPayments.mjs";
+import { invoiceSubscriptionId, stripeId, subscriptionPeriod } from "../../lib/webstore/stripeShapes.mjs";
 import { sendMail } from "../../controllers/emailController.js";
 import { getOrder as getPrintifyOrder } from "../../lib/printify/client.mjs";
 import { UserGetter } from "../../controllers/userController.js";
@@ -627,6 +629,7 @@ async function handleCheckoutCompleted(event, config) {
     const existingSub = wasPending ? null : await getSubscriptionByStripeId(session.subscription);
     if (!existingSub) {
       const stripeSub = await fetchStripeSubscription(session.subscription);
+      const period = subscriptionPeriod(stripeSub);
       await upsertSubscription({
         purchaseId: purchase.purchaseId,
         stripeSubscriptionId: session.subscription,
@@ -637,8 +640,8 @@ async function handleCheckoutCompleted(event, config) {
         purchaserUserId: purchase.userId,
         isAnonymous: purchase.isAnonymous,
         status: "active",
-        currentPeriodStart: stripeSub?.current_period_start ?? null,
-        currentPeriodEnd: stripeSub?.current_period_end ?? null,
+        currentPeriodStart: period.start,
+        currentPeriodEnd: period.end,
         cancelAtPeriodEnd: stripeSub?.cancel_at_period_end ?? false,
       });
     }
@@ -746,8 +749,10 @@ async function handleCheckoutAsyncPaymentFailed(event, config) {
 async function handleInvoicePaymentSucceeded(event, config) {
   const invoice = event.data.object;
 
+  const subscriptionId = invoiceSubscriptionId(invoice);
+
   // The initial subscription payment is handled by checkout.session.completed
-  if (!invoice.subscription || invoice.billing_reason === "subscription_create") {
+  if (!subscriptionId || invoice.billing_reason === "subscription_create") {
     await recordWebhookEvent({
       stripeEventId: event.id,
       purchaseId: null,
@@ -757,16 +762,16 @@ async function handleInvoicePaymentSucceeded(event, config) {
     return;
   }
 
-  const subscription = await getSubscriptionByStripeId(invoice.subscription);
+  const subscription = await getSubscriptionByStripeId(subscriptionId);
   if (!subscription) {
     console.warn(
-      `[webstore] invoice.payment_succeeded: no subscription record for ${invoice.subscription}`
+      `[webstore] invoice.payment_succeeded: no subscription record for ${subscriptionId}`
     );
     await recordWebhookEvent({
       stripeEventId: event.id,
       purchaseId: null,
       eventType: event.type,
-      payload: { subscriptionId: invoice.subscription },
+      payload: { subscriptionId },
     });
     return;
   }
@@ -777,12 +782,13 @@ async function handleInvoicePaymentSucceeded(event, config) {
   const hasEnded = TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status);
 
   // Fetch updated period info from Stripe
-  const stripeSub = await fetchStripeSubscription(invoice.subscription);
+  const stripeSub = await fetchStripeSubscription(subscriptionId);
+  const period = subscriptionPeriod(stripeSub);
   if (stripeSub && !hasEnded) {
     await updateSubscriptionPeriod(
-      invoice.subscription,
-      stripeSub.current_period_start,
-      stripeSub.current_period_end
+      subscriptionId,
+      period.start,
+      period.end
     );
   }
 
@@ -791,7 +797,7 @@ async function handleInvoicePaymentSucceeded(event, config) {
     purchaseId: subscription.purchaseId,
     eventType: event.type,
     payload: {
-      subscriptionId: invoice.subscription,
+      subscriptionId,
       billing_reason: invoice.billing_reason,
       ended: hasEnded,
     },
@@ -828,21 +834,21 @@ async function handleInvoicePaymentSucceeded(event, config) {
         currency: (invoice.currency || "usd").toUpperCase(),
         accountId: account.accountId,
         description: `${itemName} — ${recipient} (renewal)`,
-        notes: `Webstore subscription renewal. Purchase #${subscription.purchaseId}. Stripe subscription ${invoice.subscription}.`,
+        notes: `Webstore subscription renewal. Purchase #${subscription.purchaseId}. Stripe subscription ${subscriptionId}.`,
         transactionDate: new Date().toISOString().slice(0, 10),
         createdByUserId: 0,
         externalRef: `webstore:invoice:${invoice.id}`,
       });
     } else if (!account) {
-      console.warn("[webstore] No finance account found — skipping renewal income record for subscription", invoice.subscription);
+      console.warn("[webstore] No finance account found — skipping renewal income record for subscription", subscriptionId);
     }
   } catch (err) {
-    console.error("[webstore] Failed to record renewal income for subscription", invoice.subscription, err.message);
+    console.error("[webstore] Failed to record renewal income for subscription", subscriptionId, err.message);
   }
 
   if (hasEnded) {
     console.warn(
-      `[webstore] invoice.payment_succeeded for ended subscription ${invoice.subscription} (status '${subscription.status}') — not re-granting`
+      `[webstore] invoice.payment_succeeded for ended subscription ${subscriptionId} (status '${subscription.status}') — not re-granting`
     );
     return;
   }
@@ -858,8 +864,8 @@ async function handleInvoicePaymentSucceeded(event, config) {
     );
   }
 
-  const periodEndDate = stripeSub?.current_period_end
-    ? new Date(stripeSub.current_period_end * 1000).toISOString().slice(0, 10)
+  const periodEndDate = period.end
+    ? new Date(period.end * 1000).toISOString().slice(0, 10)
     : "unknown";
 
   const renewalFields = [
@@ -907,8 +913,9 @@ async function sendPaymentFailedEmail(invoice, subscription, config, { attempt, 
 
 async function handleInvoicePaymentFailed(event, config) {
   const invoice = event.data.object;
+  const subscriptionId = invoiceSubscriptionId(invoice);
 
-  if (!invoice.subscription) {
+  if (!subscriptionId) {
     await recordWebhookEvent({
       stripeEventId: event.id,
       purchaseId: null,
@@ -918,13 +925,13 @@ async function handleInvoicePaymentFailed(event, config) {
     return;
   }
 
-  const subscription = await getSubscriptionByStripeId(invoice.subscription);
+  const subscription = await getSubscriptionByStripeId(subscriptionId);
   if (!subscription) {
     await recordWebhookEvent({
       stripeEventId: event.id,
       purchaseId: null,
       eventType: event.type,
-      payload: { subscriptionId: invoice.subscription },
+      payload: { subscriptionId },
     });
     return;
   }
@@ -944,7 +951,7 @@ async function handleInvoicePaymentFailed(event, config) {
   if (!ignored && isLastFailure) {
     // The status is saved last, so if any step fails Stripe's retry of this
     // event runs them all again.
-    await cancelUnpaidSubscription(invoice.subscription, invoice.id);
+    await cancelUnpaidSubscription(subscriptionId, invoice.id);
     ({ revokeCommands } = await getCommandsByPriceId(subscription.stripePriceId));
     // 'unpaid' means the rank was already revoked.
     if (revokeCommands.length > 0 && subscription.status !== "unpaid") {
@@ -953,9 +960,9 @@ async function handleInvoicePaymentFailed(event, config) {
         guildId: config?.discord?.guildId,
       });
     }
-    await updateSubscriptionStatus(invoice.subscription, "cancelled", new Date());
+    await updateSubscriptionStatus(subscriptionId, "cancelled", new Date());
   } else if (!ignored && subscription.status !== "unpaid") {
-    await updateSubscriptionStatus(invoice.subscription, "past_due");
+    await updateSubscriptionStatus(subscriptionId, "past_due");
   }
 
   await recordWebhookEvent({
@@ -963,7 +970,7 @@ async function handleInvoicePaymentFailed(event, config) {
     purchaseId: subscription.purchaseId,
     eventType: event.type,
     payload: {
-      subscriptionId: invoice.subscription,
+      subscriptionId,
       attempt_count: attemptCount,
       ...(ignored ? { ignored } : { cancelled: isLastFailure, revokeCommands: revokeCommands.length }),
     },
@@ -1033,6 +1040,7 @@ async function handleSubscriptionUpdated(event, config) {
   }
 
   if (plan.apply) {
+    const period = subscriptionPeriod(stripeSub);
     await upsertSubscription({
       purchaseId: subscription.purchaseId,
       stripeSubscriptionId: subscription.stripeSubscriptionId,
@@ -1043,8 +1051,8 @@ async function handleSubscriptionUpdated(event, config) {
       purchaserUserId: subscription.purchaserUserId,
       isAnonymous: subscription.isAnonymous,
       status: plan.status,
-      currentPeriodStart: stripeSub.current_period_start ?? null,
-      currentPeriodEnd: stripeSub.current_period_end ?? null,
+      currentPeriodStart: period.start,
+      currentPeriodEnd: period.end,
       cancelAtPeriodEnd: stripeSub.cancel_at_period_end ?? false,
       lastStripeEventAt: Number.isInteger(event.created) ? event.created : null,
     });
@@ -1137,9 +1145,10 @@ async function resolvePurchaseForCharge({ paymentIntentId, invoiceId }) {
   const byIntent = await getPurchaseByPaymentIntentId(paymentIntentId);
   if (byIntent) return { purchase: byIntent, subscription: null };
 
-  if (invoiceId) {
-    const invoice = await fetchStripeInvoice(invoiceId);
-    const subscriptionId = typeof invoice?.subscription === "string" ? invoice.subscription : invoice?.subscription?.id;
+  // Newer Stripe versions no longer name the invoice on the charge.
+  const chargeInvoiceId = invoiceId || (paymentIntentId ? await fetchInvoiceIdForPaymentIntent(paymentIntentId) : null);
+  if (chargeInvoiceId) {
+    const subscriptionId = invoiceSubscriptionId(await fetchStripeInvoice(chargeInvoiceId));
     if (subscriptionId) {
       const subscription = await getSubscriptionByStripeId(subscriptionId);
       if (subscription) {
@@ -1216,8 +1225,8 @@ async function reversePurchasePayment({ purchase, amountCents, currency, stripeR
 async function handleChargeRefunded(event, config) {
   const charge = event.data.object;
   const { purchase } = await resolvePurchaseForCharge({
-    paymentIntentId: typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id,
-    invoiceId: typeof charge.invoice === "string" ? charge.invoice : charge.invoice?.id,
+    paymentIntentId: stripeId(charge.payment_intent),
+    invoiceId: stripeId(charge.invoice),
   });
 
   if (!purchase) {
@@ -1259,16 +1268,16 @@ async function handleChargeRefunded(event, config) {
 // ---------------------------------------------------------------------------
 
 async function resolvePurchaseForDispute(dispute) {
-  const paymentIntentId = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+  const paymentIntentId = stripeId(dispute.payment_intent);
   const byIntent = await getPurchaseByPaymentIntentId(paymentIntentId);
   if (byIntent) return byIntent;
 
-  const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id;
+  const chargeId = stripeId(dispute.charge);
   if (!chargeId) return null;
   const charge = await fetchStripeCharge(chargeId);
   const { purchase } = await resolvePurchaseForCharge({
-    paymentIntentId: null,
-    invoiceId: typeof charge?.invoice === "string" ? charge.invoice : charge?.invoice?.id,
+    paymentIntentId: paymentIntentId || stripeId(charge?.payment_intent),
+    invoiceId: stripeId(charge?.invoice),
   });
   return purchase;
 }
